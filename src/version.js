@@ -1,7 +1,7 @@
 export const VERSION = {
-  "number": "1.0",
+  "number": "1.1",
   "features": {
-    "detailed": false,
+    "detailed": true,
     "selection": false,
     "inspect": false,
     "disassembly": false,
