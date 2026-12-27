@@ -77,7 +77,7 @@ export function createScene(canvas, opts = {}) {
   const useTextures = !!opts.textures;
   const useWorkbench = !!opts.workbench;
   const usePower = !!opts.powerOn;
-  const useFlow = !!opts.flow;
+  const useDataflow = !!opts.dataflow;
 
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -200,7 +200,7 @@ export function createScene(canvas, opts = {}) {
   psu.add(psuRing);
   cyl(psu, 0.045, 0.045, 0.022, std(0x6a7d91, { metalness: 0.6 }), 0, 0, 0.322);
 
-  // жёсткий диск (статичный компонент, не входит в основной сценарий сборки)
+  // жёсткий диск (с v2.8 входит в сборку по шагам)
   const hdd = new THREE.Group();
   hdd.position.set(-0.52, 0.27, -0.04);
   hdd.userData.partId = 'hdd';
@@ -366,9 +366,9 @@ export function createScene(canvas, opts = {}) {
     board: { labelOffset: [-0.85, 0.98, 0.03], explode: [0, 0.0, 0.03], tray: null,
              table: { pos: [-1.72, 0.74, 0.95], rot: [0, 0, 0] } },
     psu:   { labelOffset: [-0.68, -0.25, 0], explode: [0, 0.02, 0.42], tray: null,
-             table: { pos: [-0.55, 0.20, 0.78], rot: [0, 0, 0] } },
+             table: { pos: [-0.55, 0.20, 0.84], rot: [0, 0, 0] } },
     hdd:   { labelOffset: [-0.44, 0.24, 0], explode: [0, 0.05, 0.45], tray: null,
-             table: { pos: [-0.55, 0.12, 1.39], rot: [0, 0, 0] } },
+             table: { pos: [-1.75, 0.12, 1.42], rot: [0, 0, 0] } },
     cpu:   { labelOffset: [-0.68, 0.26, 0], explode: [0, 0.30, 0.50],
              tray: { pos: [-1.35, 0.11, 0.86], rot: [-Math.PI / 2, 0, 0] },
              table: { pos: [0.93, 0.06, 0.72], rot: [-Math.PI / 2, 0, 0] } },
@@ -486,40 +486,32 @@ export function createScene(canvas, opts = {}) {
     monitor = { group: mg, texture: mon.texture, draw: mon.draw };
   }
 
-  // Визуализация воздушного потока и потоков данных (v2.4+)
-  let flow = null;
-  if (useFlow) {
-    const airflowGroup = new THREE.Group();
+  // Визуализация потока данных (v2.4+; с v2.8 — только Data flow)
+  let dataflow = null;
+  if (useDataflow) {
     const dataflowGroup = new THREE.Group();
-    airflowGroup.visible = false;
     dataflowGroup.visible = false;
-    pcRoot.add(airflowGroup);
     pcRoot.add(dataflowGroup);
     const particles = [];
-    const addFlow = (group, pts, color, radius = 0.011) => {
+    const addFlow = (pts, color, radius = 0.011) => {
       const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
       const tube = new THREE.Mesh(
         new THREE.TubeGeometry(curve, 32, radius, 6, false),
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55 })
       );
-      group.add(tube);
+      dataflowGroup.add(tube);
       const dot = new THREE.Mesh(
         new THREE.SphereGeometry(radius * 2.2, 8, 8),
         new THREE.MeshBasicMaterial({ color })
       );
-      group.add(dot);
-      particles.push({ curve, mesh: dot, group });
+      dataflowGroup.add(dot);
+      particles.push({ curve, mesh: dot, group: dataflowGroup });
       return curve;
     };
-    for (const x of [-0.55, 0, 0.55]) {
-      addFlow(airflowGroup, [
-        [x, 0.3, 0.36], [x, 0.9, 0.5], [x, 1.65, 0.38], [x, 2.03, 0.08]
-      ], 0x60c8ff, 0.010);
-    }
-    addFlow(dataflowGroup, [[0.05, 1.51, -0.19], [0.25, 1.59, -0.16], [0.53, 1.41, -0.17]], 0xfbbf24, 0.012);
-    addFlow(dataflowGroup, [[0.05, 1.51, -0.19], [0.1, 1.18, -0.1], [0.08, 0.8, -0.07]], 0xfbbf24, 0.012);
-    addFlow(dataflowGroup, [[-0.1, 1.14, -0.25], [-0.1, 1.07, -0.17]], 0xa78bfa, 0.012);
-    flow = { airflowGroup, dataflowGroup, particles };
+    addFlow([[0.05, 1.51, -0.19], [0.25, 1.59, -0.16], [0.53, 1.41, -0.17]], 0xfbbf24, 0.012);
+    addFlow([[0.05, 1.51, -0.19], [0.1, 1.18, -0.1], [0.08, 0.8, -0.07]], 0xfbbf24, 0.012);
+    addFlow([[-0.1, 1.14, -0.25], [-0.1, 1.07, -0.17]], 0xa78bfa, 0.012);
+    dataflow = { group: dataflowGroup, particles };
   }
 
   // 3D-билборд с названием (v2.0+)
@@ -558,7 +550,7 @@ export function createScene(canvas, opts = {}) {
 
   return {
     renderer, scene, camera, rig, controls, pcRoot, parts, hitboxes, tray, teleportMarkers,
-    workbench, slots, monitor, flow, billboard, strip,
+    workbench, slots, monitor, dataflow, billboard, strip,
     room: { floor, grid, desk }
   };
 }

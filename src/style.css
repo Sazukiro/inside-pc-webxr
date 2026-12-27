@@ -498,7 +498,7 @@ body:has(#VRButton):has(#ARButton) #ARButton {
 .menu-panel { width: 282px; }
 .world-panel { font-size: 12.5px; }
 .menu-section-title { margin: 10px 0 5px; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #789fb0; font-weight: 800; }
-.flow-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 8px; }
+.flow-row { display: grid; grid-template-columns: 1fr; gap: 7px; margin-top: 8px; }
 .subsystem-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .btn-on { background: rgba(20, 80, 83, 0.95); border-color: #5eead4; color: #eafffb; font-weight: 800; }
 

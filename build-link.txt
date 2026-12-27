@@ -1,4 +1,4 @@
-﻿Веб-сборка версии v2.7 не развёрнута.
+Веб-сборка версии v2.8 не развёрнута.
 Локальный запуск: python -m http.server 8000 из корня репозитория → http://localhost:8000/src/
 После ручной публикации на GitHub Pages (HTTPS обязателен для AR): https://<username>.github.io/<repo>/src/
 Для Google Pixel 8 без HTTPS: adb reverse tcp:8000 tcp:8000 и открыть http://localhost:8000/src/ в Chrome.

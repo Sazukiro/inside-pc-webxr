@@ -74,15 +74,15 @@ export const PARTS = {
   hdd: {
     ru: {
       title: 'Жёсткий диск', label: 'Жёсткий диск', tag: 'Долговременное хранение',
-      description: 'Накопитель на магнитных пластинах для хранения больших объёмов данных. В модели он уже установлен и служит дополнительным примером устройства хранения.',
+      description: 'Накопитель на магнитных пластинах для хранения больших объёмов данных. Устанавливается в корпус и подключается кабелем SATA.',
       facts: ['Магнитные пластины и головки', 'Подключается кабелем SATA', 'Используется для архивов'],
-      hint: 'Жёсткий диск уже установлен в корпусе; он не входит в основной сценарий сборки.'
+      hint: 'Найдите жёсткий диск на столе и установите его в корпус.'
     },
     en: {
       title: 'HDD', label: 'HDD', tag: 'Long-term storage',
-      description: 'A magnetic-disk drive for storing large amounts of data. In this model it is already installed and serves as an additional storage example.',
+      description: 'A magnetic-disk drive for storing large amounts of data. It is installed in the case and connected with a SATA cable.',
       facts: ['Magnetic platters and heads', 'Connects with a SATA cable', 'Used for archives'],
-      hint: 'The HDD is already installed in the case; it is not part of the main assembly scenario.'
+      hint: 'Find the HDD on the workbench and install it into the case.'
     }
   },
   gpu: {
@@ -122,14 +122,14 @@ export const PARTS = {
     },
     en: {
       title: 'Case', label: 'Case', tag: 'Protection and layout',
-      description: 'A metal frame with a glass side panel. It holds and protects the components and provides a path for airflow.',
+      description: 'A metal frame with a glass side panel. It holds and protects the components and helps keep them cool.',
       facts: ['Posts and panels', 'Transparent side panel', 'Component mounts'],
       hint: 'The case stays in the background; it is not moved to the workbench.'
     }
   }
 };
 
-export const ORDER = ['psu', 'board', 'cpu', 'cooler', 'ram', 'gpu', 'ssd'];
+export const ORDER = ['psu', 'board', 'cpu', 'cooler', 'ram', 'gpu', 'ssd', 'hdd'];
 export const REMOVABLE = ['psu', 'board', 'cpu', 'cooler', 'ram', 'gpu', 'ssd', 'hdd'];
 export const QUIZ_TARGETS = ['cpu', 'gpu', 'ram', 'ssd', 'cooler'];
 

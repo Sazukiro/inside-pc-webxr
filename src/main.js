@@ -45,7 +45,6 @@ state = {
   bestQuiz: null,
   workbenchAnim: null,
   grab: null,
-  airflow: false,
   dataflow: false,
   subsystem: null,
   powered: false,
@@ -75,7 +74,7 @@ try {
     workbench: !!F.workbench,
     textures: !!F.textures,
     powerOn: !!F.powerOn,
-    flow: !!F.flow,
+    dataflow: !!F.dataflow,
     billboard: !!F.billboard
   });
 } catch (err) {
@@ -88,7 +87,7 @@ try {
 }
 
 const { renderer, scene, camera, rig, controls, pcRoot, parts, hitboxes, tray, teleportMarkers,
-        workbench, slots, monitor, flow, billboard, strip, room } = ctx;
+        workbench, slots, monitor, dataflow, billboard, strip, room } = ctx;
 
 const labelRenderer = new CSS2DRenderer();
 labelRenderer.setSize(window.innerWidth, window.innerHeight);
@@ -120,7 +119,7 @@ const fmtTime = (ms) => {
 };
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const P = (id) => PARTS[id][state.lang];
-const getOrder = () => (F.order7 ? ORDER : OLD_ORDER);
+const getOrder = () => (F.order8 ? ORDER : OLD_ORDER);
 
 function sfx(name) { if (F.audio) playSound(name); }
 function vibrate(pattern = 10) {
@@ -431,9 +430,8 @@ function renderMenu() {
       </div>
     </div>`;
   }
-  if (F.flow) {
+  if (F.dataflow) {
     html += `<div class="flow-row">
-      <button class="btn btn-small ${state.airflow ? 'btn-on' : ''}" data-action="airflow">${esc(T.menu.airflow)}: ${esc(state.airflow ? T.flow.on : T.flow.off)}</button>
       <button class="btn btn-small ${state.dataflow ? 'btn-on' : ''}" data-action="dataflow">${esc(T.menu.dataflow)}: ${esc(state.dataflow ? T.flow.on : T.flow.off)}</button>
     </div>`;
   }
@@ -1232,8 +1230,7 @@ menu.el.addEventListener('click', (e) => {
   else if (action === 'explode-on') animateDisassembly(1);
   else if (action === 'explode-off') animateDisassembly(0);
   else if (action === 'lang') switchLanguage();
-  else if (action === 'airflow') { state.airflow = !state.airflow; if (flow) flow.airflowGroup.visible = state.airflow; renderMenu(); }
-  else if (action === 'dataflow') { state.dataflow = !state.dataflow; if (flow) flow.dataflowGroup.visible = state.dataflow; renderMenu(); }
+  else if (action === 'dataflow') { state.dataflow = !state.dataflow; if (dataflow) dataflow.group.visible = state.dataflow; renderMenu(); }
   else if (action === 'subsystem') {
     state.subsystem = state.subsystem === btn.dataset.id ? null : btn.dataset.id;
     refreshGlow(); renderMenu();
@@ -1591,9 +1588,9 @@ function animate(now, frame) {
       for (const f of parts.gpu.userData.fanSpins) f.rotateY(dt * 11);
     }
   }
-  if (flow) {
-    for (let i = 0; i < flow.particles.length; i++) {
-      const p = flow.particles[i];
+  if (dataflow) {
+    for (let i = 0; i < dataflow.particles.length; i++) {
+      const p = dataflow.particles[i];
       if (!p.group.visible) continue;
       const u = ((t * 0.00022) + i * 0.17) % 1;
       p.mesh.position.copy(p.curve.getPointAt(u));
@@ -1713,8 +1710,8 @@ function applyDemo(name) {
   if (name === 'onboarding') { if (F.spatialUI) showOnboarding(0); return; }
   if (name === 'help') { showHelp(); return; }
   if (name === 'flow') {
-    state.airflow = true; state.dataflow = true;
-    if (flow) { flow.airflowGroup.visible = true; flow.dataflowGroup.visible = true; }
+    state.dataflow = true;
+    if (dataflow) dataflow.group.visible = true;
     renderMenu();
     return;
   }

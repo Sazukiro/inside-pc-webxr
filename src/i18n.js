@@ -13,7 +13,7 @@ export const TEXTS = {
         { title: 'Вы в WebXR', text: 'Сцена и стол перед вами. Луч контроллера — ваш курсор. Меню с кнопками находится слева и следует за взглядом.' },
         { title: 'Осмотр', text: 'Поворачивайте голову, чтобы осмотреться. Наведите луч на деталь и нажмите trigger — откроется карточка на XR-панели.' },
         { title: 'Разборка', text: 'Кнопка «Разобрать» переносит детали на Workbench, «Собрать» возвращает их. Ползунок в XR не используется — применяйте кнопки.' },
-        { title: 'Сборка', text: 'Нажмите «Сборка по шагам». Порядок: PSU → Motherboard → CPU → Cooler → RAM → GPU → SSD. Нажимайте trigger на нужной детали.' },
+        { title: 'Сборка', text: 'Нажмите «Сборка по шагам». Порядок: PSU → Motherboard → CPU → Cooler → RAM → GPU → SSD → HDD. Нажимайте trigger на нужной детали.' },
         { title: 'Финал', text: 'После сборки нажмите «Включить ПК». Затем можно пройти викторину. Для выхода используйте системное меню шлема.' }
       ],
       help: [
@@ -30,7 +30,7 @@ export const TEXTS = {
       kicker: 'WebXR · интерактивная 3D-модель',
       title: 'ВНУТРИ ПК',
       lead: 'Рассмотрите системный блок со всех сторон, узнайте назначение каждого компонента и соберите компьютер по шагам — прямо в браузере, без установки.',
-      chips: ['3D-осмотр', '7 шагов сборки', 'WebXR', 'работает на ноутбуке и смартфоне'],
+      chips: ['3D-осмотр', '8 шагов сборки', 'WebXR', 'работает на ноутбуке и смартфоне'],
       button: 'Запустить 3D-тур',
       hint: 'Вращение камеры — зажмите и потяните · масштаб — колесо мыши · выбор детали — нажатие. Сенсорные жесты поддерживаются.',
       version: 'Версия {v} · WebXR · Three.js'
@@ -52,7 +52,7 @@ export const TEXTS = {
         'Поставить: наведите телефон на стол или пол, дождитесь кольца и нажмите «Поставить».',
         'Выбрать: наведите перекрестие на деталь и нажмите кнопку действия.',
         'Поворот телефона — обзор; перемещение телефона — движение камеры.',
-        'Сборка по шагам: порядок PSU → Motherboard → CPU → Cooler → RAM → GPU → SSD.',
+        'Сборка по шагам: порядок PSU → Motherboard → CPU → Cooler → RAM → GPU → SSD → HDD.',
         'Разобрать/Собрать переносит детали на Workbench и обратно.',
         'Выйти из AR — кнопка на экране.'
       ]
@@ -62,7 +62,7 @@ export const TEXTS = {
       onboarding: 'Обучение', help: 'Помощь', reset: 'Сбросить камеру', disassembly: 'Разборка',
       explodeOn: 'Разобрать', explodeOff: 'Собрать', switchLang: 'English', version: 'Версия {v}',
       xrChecking: 'WebXR: проверяется…', xrAvailable: 'WebXR: доступен', xrUnavailable: 'WebXR: недоступен в этом браузере',
-      airflow: 'Воздушный поток', dataflow: 'Потоки данных', subsystems: 'Подсистемы',
+      dataflow: 'Потоки данных', subsystems: 'Подсистемы',
       subsystemPower: 'Питание', subsystemCompute: 'Вычисления', subsystemStorage: 'Хранение', subsystemCooling: 'Охлаждение',
       slot: 'Слот'
     },
@@ -124,10 +124,10 @@ export const TEXTS = {
     },
     power: {
       button: 'Включить ПК', off: 'Питание выключено', booting: 'Проверка POST…', ok: 'POST OK — система запущена',
-      biosLines: ['POST OK', 'CPU: 8 ядер', 'RAM: 32 GB', 'GPU: 16 GB', 'SSD: NVMe 1 TB', 'Boot: OK'],
+      biosLines: ['POST OK', 'CPU: Ryzen 9 9950X3D', 'RAM: DDR5 2x16 GB', 'GPU: RTX 5080 16 GB', 'SSD: Samsung NVMe 1 TB', 'HDD: 2 TB', 'Boot: OK'],
       postBeep: 'POST'
     },
-    flow: { airflow: 'Воздушный поток', dataflow: 'Потоки данных', on: 'вкл', off: 'выкл' },
+    flow: { dataflow: 'Потоки данных', on: 'вкл', off: 'выкл' },
     subsystem: { power: 'Питание', compute: 'Вычисления', storage: 'Хранение', cooling: 'Охлаждение', clear: 'Снять подсветку' },
     error: {
       webgl: 'Не удалось запустить 3D-сцену. Откройте страницу в браузере с поддержкой WebGL 2.'
@@ -146,7 +146,7 @@ export const TEXTS = {
         { title: 'You are in WebXR', text: 'The desk and PC are in front of you. The controller ray is your pointer. The button panel is on your left and follows your view.' },
         { title: 'Explore', text: 'Turn your head to look around. Point the ray at a part and press the trigger — its card appears on the XR panel.' },
         { title: 'Disassembly', text: 'The Disassemble button moves parts to the Workbench; Assemble brings them back. The slider is not used in XR — use the buttons.' },
-        { title: 'Assembly', text: 'Press Assembly steps. Order: PSU → Motherboard → CPU → Cooler → RAM → GPU → SSD. Press the trigger on the required part.' },
+        { title: 'Assembly', text: 'Press Assembly steps. Order: PSU → Motherboard → CPU → Cooler → RAM → GPU → SSD → HDD. Press the trigger on the required part.' },
         { title: 'Finish', text: 'After assembly press Power on. Then try the quiz. Use the headset system menu to exit.' }
       ],
       help: [
@@ -163,7 +163,7 @@ export const TEXTS = {
       kicker: 'WebXR · interactive 3D model',
       title: 'INSIDE THE PC',
       lead: 'Explore the system unit from every side, learn what each component does and assemble the computer step by step — right in your browser, with no installation.',
-      chips: ['3D exploration', '7 assembly steps', 'WebXR', 'works on a laptop and a smartphone'],
+      chips: ['3D exploration', '8 assembly steps', 'WebXR', 'works on a laptop and a smartphone'],
       button: 'Start the 3D tour',
       hint: 'Orbit the camera — click and drag · zoom — mouse wheel · select a part — click. Touch gestures are supported.',
       version: 'Version {v} · WebXR · Three.js'
@@ -185,7 +185,7 @@ export const TEXTS = {
         'Place: point the phone at a table or floor, wait for the ring and tap “Place”.',
         'Select: point the crosshair at a part and tap the action button.',
         'Turn the phone to look around; move it to move the camera.',
-        'Assembly steps: PSU → Motherboard → CPU → Cooler → RAM → GPU → SSD.',
+        'Assembly steps: PSU → Motherboard → CPU → Cooler → RAM → GPU → SSD → HDD.',
         'Disassemble / Assemble moves parts to the Workbench and back.',
         'Exit AR — the button on the screen.'
       ]
@@ -195,7 +195,7 @@ export const TEXTS = {
       onboarding: 'Tutorial', help: 'Help', reset: 'Reset camera', disassembly: 'Disassembly',
       explodeOn: 'Disassemble', explodeOff: 'Assemble', switchLang: 'Русский', version: 'Version {v}',
       xrChecking: 'WebXR: checking…', xrAvailable: 'WebXR: available', xrUnavailable: 'WebXR: unavailable in this browser',
-      airflow: 'Airflow', dataflow: 'Data flow', subsystems: 'Subsystems',
+      dataflow: 'Data flow', subsystems: 'Subsystems',
       subsystemPower: 'Power', subsystemCompute: 'Compute', subsystemStorage: 'Storage', subsystemCooling: 'Cooling',
       slot: 'Slot'
     },
@@ -257,10 +257,10 @@ export const TEXTS = {
     },
     power: {
       button: 'Power on', off: 'Power off', booting: 'POST check…', ok: 'POST OK — system started',
-      biosLines: ['POST OK', 'CPU: 8 cores', 'RAM: 32 GB', 'GPU: 16 GB', 'SSD: NVMe 1 TB', 'Boot: OK'],
+      biosLines: ['POST OK', 'CPU: Ryzen 9 9950X3D', 'RAM: DDR5 2x16 GB', 'GPU: RTX 5080 16 GB', 'SSD: Samsung NVMe 1 TB', 'HDD: 2 TB', 'Boot: OK'],
       postBeep: 'POST'
     },
-    flow: { airflow: 'Airflow', dataflow: 'Data flow', on: 'on', off: 'off' },
+    flow: { dataflow: 'Data flow', on: 'on', off: 'off' },
     subsystem: { power: 'Power', compute: 'Compute', storage: 'Storage', cooling: 'Cooling', clear: 'Clear highlight' },
     error: {
       webgl: 'The 3D scene could not start. Open the page in a browser with WebGL 2 support.'
