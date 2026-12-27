@@ -84,3 +84,10 @@
 - для съёмных деталей заданы `assembledPos` и `tablePos`
 - ползунок интерполирует перенос по дуге; кнопки запускают 800-мс анимацию с easing
 - подписи слотов и подсказки локализованы; добавлены звуки взятия и фиксации
+
+## v2.2 — Процедурные текстуры, окружение и геометрия
+
+- создан `textures.js`: CanvasTexture для PCB, CPU, RAM, GPU, PSU, SSD и HDD
+- подключены RoomEnvironment и PMREMGenerator; стекло — MeshPhysicalMaterial
+- добавлены RoundedBoxGeometry, рёбра радиатора, разъёмы, контакты; InstancedMesh контактов RAM
+- ограничен `devicePixelRatio ≤ 2`; число источников света сокращено
