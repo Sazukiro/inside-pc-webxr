@@ -35,6 +35,28 @@ export const TEXTS = {
       hint: 'Вращение камеры — зажмите и потяните · масштаб — колесо мыши · выбор детали — нажатие. Сенсорные жесты поддерживаются.',
       version: 'Версия {v} · WebXR · Three.js'
     },
+    ar: {
+      kicker: 'AR-режим',
+      hint: 'Наведите телефон на стол или пол. Когда появится кольцо-маркер, нажмите «Поставить».',
+      placed: 'Модель размещена. Наведите перекрестие на деталь и нажмите «Выбрать».',
+      noSurface: 'Поверхность не найдена. Медленно проведите телефоном по столу или полу.',
+      select: 'Выбрать', install: 'Установить', answer: 'Ответить', place: 'Поставить', replace: 'Переставить', exit: 'Выйти из AR',
+      steps: [
+        { title: 'Вы в AR', text: 'Наведите телефон на ровный стол или пол. Когда появится кольцо-маркер, нажмите «Поставить».' },
+        { title: 'Осмотр', text: 'Поворачивайте телефон — камера следует за ним. Перекрестие в центре экрана помогает целиться.' },
+        { title: 'Выбор', text: 'Наведите перекрестие на деталь и нажмите «Выбрать». В карточке появится описание.' },
+        { title: 'Сборка', text: 'Нажмите «Сборка по шагам» и выбирайте нужную деталь кнопкой «Установить».' },
+        { title: 'Финал', text: 'После сборки нажмите «Включить ПК». Викторина и выход — кнопками на экране.' }
+      ],
+      help: [
+        'Поставить: наведите телефон на стол или пол, дождитесь кольца и нажмите «Поставить».',
+        'Выбрать: наведите перекрестие на деталь и нажмите кнопку действия.',
+        'Поворот телефона — обзор; перемещение телефона — движение камеры.',
+        'Сборка по шагам: порядок PSU → Motherboard → CPU → Cooler → RAM → GPU → SSD.',
+        'Разобрать/Собрать переносит детали на Workbench и обратно.',
+        'Выйти из AR — кнопка на экране.'
+      ]
+    },
     menu: {
       kicker: 'ПАНЕЛЬ УПРАВЛЕНИЯ', heading: 'Что исследовать?', inspect: 'Осмотреть', assembly: 'Сборка по шагам',
       onboarding: 'Обучение', help: 'Помощь', reset: 'Сбросить камеру', disassembly: 'Разборка',
@@ -145,6 +167,28 @@ export const TEXTS = {
       button: 'Start the 3D tour',
       hint: 'Orbit the camera — click and drag · zoom — mouse wheel · select a part — click. Touch gestures are supported.',
       version: 'Version {v} · WebXR · Three.js'
+    },
+    ar: {
+      kicker: 'AR mode',
+      hint: 'Point your phone at a table or floor. When the marker appears, tap “Place”.',
+      placed: 'Model placed. Point the crosshair at a part and tap “Select”.',
+      noSurface: 'Surface not found. Slowly move the phone over the table or floor.',
+      select: 'Select', install: 'Install', answer: 'Answer', place: 'Place', replace: 'Move', exit: 'Exit AR',
+      steps: [
+        { title: 'You are in AR', text: 'Point your phone at a flat table or the floor. When the marker appears, tap “Place”.' },
+        { title: 'Look around', text: 'Turn the phone — the camera follows it. The crosshair in the centre helps you aim.' },
+        { title: 'Select', text: 'Point the crosshair at a part and tap “Select”. Its card will appear.' },
+        { title: 'Assembly', text: 'Tap “Assembly steps” and choose the required part with the “Install” button.' },
+        { title: 'Finish', text: 'After assembly tap “Power on”. The quiz and exit are buttons on the screen.' }
+      ],
+      help: [
+        'Place: point the phone at a table or floor, wait for the ring and tap “Place”.',
+        'Select: point the crosshair at a part and tap the action button.',
+        'Turn the phone to look around; move it to move the camera.',
+        'Assembly steps: PSU → Motherboard → CPU → Cooler → RAM → GPU → SSD.',
+        'Disassemble / Assemble moves parts to the Workbench and back.',
+        'Exit AR — the button on the screen.'
+      ]
     },
     menu: {
       kicker: 'CONTROL PANEL', heading: 'What would you like to explore?', inspect: 'Inspect', assembly: 'Assembly steps',

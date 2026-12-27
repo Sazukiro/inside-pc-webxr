@@ -82,6 +82,7 @@ export function createScene(canvas, opts = {}) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
+    alpha: true,
     powerPreference: 'high-performance'
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -357,18 +358,6 @@ export function createScene(canvas, opts = {}) {
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.65, 2.0), glassMat);
     glass.position.set(0, 1.05, 0.505);
     pcRoot.add(glass);
-    // контактные площадки RAM — небольшой InstancedMesh
-    const contactGeo = new THREE.BoxGeometry(0.012, 0.03, 0.008);
-    const contactMat = new THREE.MeshStandardMaterial({ color: 0xd8b250, metalness: 0.8, roughness: 0.25 });
-    const inst = new THREE.InstancedMesh(contactGeo, contactMat, 24);
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < 24; i++) {
-      dummy.position.set(-0.33 + i * 0.024, -0.36, 0.033);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
-    }
-    inst.instanceMatrix.needsUpdate = true;
-    ram.add(inst);
   }
 
   // метки, смещения для разборки, позиции лотка (v1.x) и рабочего стола (v2.1+)
@@ -382,7 +371,7 @@ export function createScene(canvas, opts = {}) {
              table: { pos: [-0.55, 0.12, 1.39], rot: [0, 0, 0] } },
     cpu:   { labelOffset: [-0.68, 0.26, 0], explode: [0, 0.30, 0.50],
              tray: { pos: [-1.35, 0.11, 0.86], rot: [-Math.PI / 2, 0, 0] },
-             table: { pos: [0.34, 0.06, 0.60], rot: [-Math.PI / 2, 0, 0] } },
+             table: { pos: [0.93, 0.06, 0.72], rot: [-Math.PI / 2, 0, 0] } },
     ram:   { labelOffset: [0.74, 0.14, 0], explode: [0, 0.14, 0.55],
              tray: { pos: [-0.80, 0.39, 0.86], rot: [0, 0, 0] },
              table: { pos: [1.30, 0.39, 0.68], rot: [0, 0, 0] } },
@@ -458,16 +447,19 @@ export function createScene(canvas, opts = {}) {
     for (const [id, [w, d]] of Object.entries(slotSizes)) {
       const p = parts[id] && parts[id].userData.table ? parts[id].userData.table.position : null;
       if (!p) continue;
+      // Заливка, рамка и подпись слота — одна группа, чтобы скрывать их вместе.
+      const slot = new THREE.Group();
+      slot.position.set(p.x, 0.012, p.z);
+      slot.userData.slotId = id;
+      workbench.add(slot);
       const s = new THREE.Mesh(
         new THREE.BoxGeometry(w, 0.006, d),
         new THREE.MeshBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.10, depthWrite: false })
       );
-      s.position.set(p.x, 0.012, p.z);
       s.userData.slotId = id;
-      workbench.add(s);
-      const se = edges(workbench, w, 0.006, d, 0x2dd4bf, 0.45);
-      se.position.set(p.x, 0.012, p.z);
-      slots[id] = s;
+      slot.add(s);
+      edges(slot, w, 0.006, d, 0x2dd4bf, 0.45);
+      slots[id] = slot;
     }
     workbench.visible = true;
   }
@@ -477,7 +469,9 @@ export function createScene(canvas, opts = {}) {
   if (usePower) {
     const mon = createMonitor();
     const mg = new THREE.Group();
-    mg.position.set(1.95, 1.25, -0.22);
+    // Подставка монитора должна стоять на одной высоте с основанием корпуса:
+    // нижняя грань подставки на local y = 0.0025 (как у корпуса).
+    mg.position.set(1.95, 1.0075, -0.22);
     mg.rotation.y = -0.15;
     pcRoot.add(mg);
     box(mg, 1.45, 0.92, 0.06, std(0x101a2a, { roughness: 0.5, metalness: 0.3 }), 0, 0, 0);
@@ -564,6 +558,7 @@ export function createScene(canvas, opts = {}) {
 
   return {
     renderer, scene, camera, rig, controls, pcRoot, parts, hitboxes, tray, teleportMarkers,
-    workbench, slots, monitor, flow, billboard, strip
+    workbench, slots, monitor, flow, billboard, strip,
+    room: { floor, grid, desk }
   };
 }

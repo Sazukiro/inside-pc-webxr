@@ -7,12 +7,17 @@ import { TEXTS, fill } from './i18n.js';
 import { createScene } from './scene.js';
 import { playSound } from './audio.js';
 import { createXRUI } from './xr_ui.js';
+import { ARButton } from 'three/addons/webxr/ARButton.js';
+import { createARUI } from './ar_ui.js';
 
 const F = VERSION.features;
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('scene');
 const OLD_ORDER = ['cpu', 'ram', 'ssd', 'gpu', 'cooler'];
 const LANG_KEY = 'vpk_lang';
+// На телефонах оставляем только AR-кнопку: VR-кнопка Three.js встаёт на то же место.
+const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+  !!(navigator.userAgentData && navigator.userAgentData.mobile);
 
 function safeGet(key) {
   try { return localStorage.getItem(key); } catch (e) { return null; }
@@ -44,7 +49,15 @@ state = {
   dataflow: false,
   subsystem: null,
   powered: false,
-  helpOpen: false
+  helpOpen: false,
+  arMode: false,
+  arAvailable: null,
+  arPlaced: false,
+  arHasHit: false,
+  arHitPoint: null,
+  arHitYaw: 0,
+  arHitSource: null,
+  arSession: null
 };
 let T = TEXTS[state.lang];
 
@@ -74,8 +87,8 @@ try {
   throw err;
 }
 
-const { renderer, scene, camera, rig, controls, parts, hitboxes, tray, teleportMarkers,
-        workbench, slots, monitor, flow, billboard, strip } = ctx;
+const { renderer, scene, camera, rig, controls, pcRoot, parts, hitboxes, tray, teleportMarkers,
+        workbench, slots, monitor, flow, billboard, strip, room } = ctx;
 
 const labelRenderer = new CSS2DRenderer();
 labelRenderer.setSize(window.innerWidth, window.innerHeight);
@@ -175,6 +188,62 @@ if (F.xrUI) {
     }
   });
   if (params.get('xrpreview') === '1') xrUI.setVisible(true);
+}
+
+// Мобильный AR: DOM-overlay-интерфейс, маркер поверхности и возврат сцены после выхода.
+let arUI = null;
+let arReticle = null;
+const arOrig = {
+  position: pcRoot.position.clone(),
+  rotation: pcRoot.rotation.clone(),
+  scale: pcRoot.scale.clone(),
+  background: scene.background,
+  fog: scene.fog,
+  clearColor: renderer.getClearColor(new THREE.Color()),
+  clearAlpha: renderer.getClearAlpha(),
+  billboardVisible: billboard ? billboard.mesh.visible : false
+};
+
+if (F.ar) {
+  arReticle = new THREE.Mesh(
+    new THREE.RingGeometry(0.075, 0.11, 40),
+    new THREE.MeshBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthTest: false })
+  );
+  arReticle.rotation.x = -Math.PI / 2;
+  arReticle.visible = false;
+  arReticle.renderOrder = 20;
+  scene.add(arReticle);
+
+  arUI = createARUI({
+    root: document.getElementById('ar-overlay'),
+    state, getT: () => T, getPart: P, getOrder, formatTime: fmtTime,
+    version: VERSION.number,
+    isHelpVisible: () => !!state.helpOpen,
+    actions: {
+      lang: switchLanguage,
+      assembly: startAssembly,
+      tutorial: () => showOnboarding(0),
+      help: showHelp,
+      disassemble: () => animateDisassembly(state.disassembly.progress > 0.5 ? 0 : 1),
+      'onboarding-next': () => {
+        const n = T.ar.steps.length;
+        if (state.onboarding.index + 1 >= n) endOnboarding();
+        else showOnboarding(state.onboarding.index + 1);
+      },
+      'onboarding-skip': endOnboarding,
+      'close-help': () => { state.helpOpen = false; setVisible(help.obj, false); },
+      'quiz-again': () => { state.quiz = { active: true, index: 0, correct: 0, finished: false }; renderQuiz(); },
+      'quiz-close': closeQuiz,
+      'exit-assembly': exitAssembly,
+      repeat: startAssembly,
+      quiz: showQuiz,
+      power: powerOn,
+      free: exitAssembly,
+      arPlace: arPlaceModel,
+      arSelect: arSelectByCenter,
+      exitAR: endARSession
+    }
+  });
 }
 
 const trayLabelEl = document.createElement('div');
@@ -441,7 +510,7 @@ function clearSelection() {
 /* ------------------------------------------------------------------ */
 let focusAnim = null;
 function focusCameraOn(id) {
-  if (!F.cameraFocus || !parts[id]) return;
+  if (!F.cameraFocus || !parts[id] || state.arMode) return;
   const box = new THREE.Box3().setFromObject(parts[id]);
   if (box.isEmpty()) return;
   focusAnim = { from: controls.target.clone(), to: box.getCenter(new THREE.Vector3()), start: performance.now(), duration: 500 };
@@ -920,6 +989,8 @@ function startExperience(opts = {}) {
   state.started = true;
   const startScreen = document.getElementById('start-screen');
   if (startScreen) startScreen.classList.add('is-hidden');
+  const langScreen = document.getElementById('lang-screen');
+  if (langScreen) langScreen.hidden = true;
   setVisible(menu.obj, true);
   renderMenu();
   sfx('start');
@@ -1259,6 +1330,64 @@ window.addEventListener('keydown', (e) => {
 });
 
 /* ------------------------------------------------------------------ */
+/*  Мобильный AR: размещение модели и выбор детали по центру          */
+/* ------------------------------------------------------------------ */
+function endARSession() {
+  try {
+    const s = renderer.xr.getSession();
+    if (s) s.end();
+  } catch (e) {}
+}
+
+function arPlaceModel() {
+  if (!state.arMode) return;
+  if (state.arPlaced) {
+    state.arPlaced = false;
+    pcRoot.visible = false;
+    if (arReticle) arReticle.visible = !!state.arHasHit;
+    arUI.notify(T.ar.hint);
+    return;
+  }
+  if (!state.arHasHit || !state.arHitPoint) {
+    arUI.notify(T.ar.noSurface);
+    return;
+  }
+  pcRoot.position.copy(state.arHitPoint);
+  pcRoot.rotation.set(0, state.arHitYaw, 0);
+  pcRoot.scale.setScalar(0.25);
+  pcRoot.visible = true;
+  state.arPlaced = true;
+  if (arReticle) arReticle.visible = false;
+  arUI.notify(T.ar.placed, 1800);
+  sfx('drop');
+}
+
+function arSelectByCenter() {
+  if (!state.arMode || !state.arPlaced) {
+    if (arUI) arUI.notify(T.ar.hint);
+    return;
+  }
+  if (state.onboarding.active || state.helpOpen) return;
+  const xrCam = renderer.xr.getCamera();
+  xrCam.updateMatrixWorld(true);
+  const origin = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  xrCam.getWorldPosition(origin);
+  xrCam.getWorldQuaternion(q);
+  const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+  const ray = new THREE.Raycaster(origin, dir);
+  const hits = ray.intersectObjects(hitboxes, false);
+  if (!hits.length) {
+    arUI.notify(T.ar.hint);
+    return;
+  }
+  const id = hits[0].object.userData.partId;
+  if (state.quiz.active) answerQuizPart(id);
+  else if (state.assembly.active) onAssemblyPartClick(id);
+  else selectPart(id);
+}
+
+/* ------------------------------------------------------------------ */
 /*  WebXR                                                             */
 /* ------------------------------------------------------------------ */
 const xrControllers = [];
@@ -1267,7 +1396,7 @@ if (F.xr) {
   if (navigator.xr) {
     navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
       state.xrAvailable = supported;
-      if (supported) {
+      if (supported && !isMobileDevice) {
         try {
           const btn = VRButton.createButton(renderer, { optionalFeatures: ['local-floor', 'bounded-floor'] });
           document.body.appendChild(btn);
@@ -1275,6 +1404,25 @@ if (F.xr) {
       }
       renderMenu();
     }).catch(() => { state.xrAvailable = false; renderMenu(); });
+
+    if (F.ar) {
+      navigator.xr.isSessionSupported('immersive-ar').then((supported) => {
+        state.arAvailable = supported;
+        if (!supported) return;
+        try {
+          const root = document.getElementById('ar-overlay');
+          const arBtn = ARButton.createButton(renderer, {
+            requiredFeatures: ['hit-test'],
+            optionalFeatures: ['local-floor', 'dom-overlay'],
+            domOverlay: { root }
+          });
+          arBtn.style.zIndex = '1001';
+          document.body.appendChild(arBtn);
+        } catch (e) {
+          state.arAvailable = false;
+        }
+      }).catch(() => { state.arAvailable = false; });
+    }
   } else {
     state.xrAvailable = false;
   }
@@ -1290,6 +1438,7 @@ if (F.xr) {
     controller.add(line);
     controller.userData.rayLine = line;
     controller.addEventListener('selectstart', () => {
+      if (state.arMode) return;
       const origin = new THREE.Vector3().setFromMatrixPosition(controller.matrixWorld);
       const direction = new THREE.Vector3(0, 0, -1).transformDirection(controller.matrixWorld);
       xrRay.set(origin, direction);
@@ -1320,9 +1469,39 @@ if (F.xr) {
     xrControllers.push(controller);
   }
 
-  renderer.xr.addEventListener('sessionstart', () => {
+  renderer.xr.addEventListener('sessionstart', async () => {
+    const session = renderer.xr.getSession();
+    const isAR = !!(session && ((session.environmentBlendMode && session.environmentBlendMode !== 'opaque') ||
+      (session.enabledFeatures && session.enabledFeatures.includes('hit-test'))));
     if (!state.started) startExperience({ skipOnboarding: true });
     controls.enabled = false;
+    if (isAR) {
+      state.arMode = true;
+      state.arSession = session;
+      state.arPlaced = false;
+      state.arHasHit = false;
+      state.arHitPoint = null;
+      state.arHitSource = null;
+      for (const c of xrControllers) { c.visible = false; c.userData.rayLine.visible = false; }
+      for (const m of teleportMarkers) m.visible = false;
+      for (const obj of [menu.obj, info.obj, help.obj, onboarding.obj, step.obj, result.obj, quiz.obj]) setVisible(obj, false);
+      if (xrUI) xrUI.setVisible(false);
+      if (billboard) billboard.mesh.visible = false;
+      if (room) for (const o of Object.values(room)) o.visible = false;
+      scene.background = null;
+      scene.fog = null;
+      renderer.setClearColor(0x000000, 0);
+      pcRoot.visible = false;
+      if (arReticle) arReticle.visible = false;
+      if (arUI) arUI.show();
+      try {
+        const viewerSpace = await session.requestReferenceSpace('viewer');
+        state.arHitSource = await session.requestHitTestSource({ space: viewerSpace });
+      } catch (e) {
+        state.arHitSource = null;
+      }
+      return;
+    }
     for (const c of xrControllers) { c.visible = true; c.userData.rayLine.visible = true; }
     for (const m of teleportMarkers) m.visible = true;
     for (const obj of [menu.obj, info.obj, help.obj, onboarding.obj, step.obj, result.obj, quiz.obj]) setVisible(obj, false);
@@ -1330,11 +1509,31 @@ if (F.xr) {
   });
 
   renderer.xr.addEventListener('sessionend', () => {
+    const wasAR = state.arMode;
     controls.enabled = true;
     rig.position.set(0, 0, 0);
     for (const c of xrControllers) { c.visible = false; c.userData.rayLine.visible = false; }
     for (const m of teleportMarkers) m.visible = false;
     if (xrUI) xrUI.setVisible(false);
+    if (wasAR) {
+      state.arMode = false;
+      state.arPlaced = false;
+      state.arHasHit = false;
+      state.arHitPoint = null;
+      state.arHitSource = null;
+      state.arSession = null;
+      if (arReticle) arReticle.visible = false;
+      if (arUI) arUI.hide();
+      if (room) for (const o of Object.values(room)) o.visible = true;
+      scene.background = arOrig.background;
+      scene.fog = arOrig.fog;
+      renderer.setClearColor(arOrig.clearColor, arOrig.clearAlpha);
+      pcRoot.position.copy(arOrig.position);
+      pcRoot.rotation.copy(arOrig.rotation);
+      pcRoot.scale.copy(arOrig.scale);
+      pcRoot.visible = true;
+      if (billboard) billboard.mesh.visible = arOrig.billboardVisible;
+    }
     if (state.started) {
       if (state.onboarding.active) showOnboarding(state.onboarding.index);
       else if (state.quiz.active) { setVisible(quiz.obj, true); renderQuiz(); }
@@ -1372,7 +1571,7 @@ function updateAnimations(now) {
   }
 }
 
-function animate(now) {
+function animate(now, frame) {
   const t = typeof now === 'number' ? now : performance.now();
   if (stats) stats.begin();
   const dt = Math.min(0.05, (t - lastFrame) / 1000);
@@ -1400,6 +1599,37 @@ function animate(now) {
       p.mesh.position.copy(p.curve.getPointAt(u));
     }
   }
+  if (state.arMode) {
+    if (state.arHitSource && frame) {
+      try {
+        const refSpace = renderer.xr.getReferenceSpace();
+        const results = refSpace ? frame.getHitTestResults(state.arHitSource) : [];
+        if (results.length) {
+          const pose = results[0].getPose(refSpace);
+          if (pose) {
+            const hitPoint = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(pose.transform.matrix));
+            state.arHitPoint = hitPoint;
+            state.arHasHit = true;
+            if (arReticle) {
+              arReticle.position.copy(hitPoint);
+              arReticle.visible = !state.arPlaced;
+            }
+            const camPos = new THREE.Vector3();
+            renderer.xr.getCamera().getWorldPosition(camPos);
+            state.arHitYaw = Math.atan2(camPos.x - hitPoint.x, camPos.z - hitPoint.z);
+          }
+        } else {
+          state.arHasHit = false;
+          state.arHitPoint = null;
+          if (arReticle) arReticle.visible = false;
+        }
+      } catch (e) {
+        state.arHasHit = false;
+        if (arReticle) arReticle.visible = false;
+      }
+    }
+    if (arUI) arUI.refresh();
+  }
   const xrPreviewMode = !!xrUI && params.get('xrpreview') === '1' && !renderer.xr.isPresenting;
   if (xrPreviewMode) {
     for (const obj of [menu.obj, info.obj, help.obj, onboarding.obj, step.obj, result.obj, quiz.obj]) setVisible(obj, false);
@@ -1407,12 +1637,17 @@ function animate(now) {
   if (controls.enabled) controls.update();
   if (F.spatialUI) {
     const hideLabels = !!state.inspect || state.onboarding.active ||
-      info.obj.visible || help.obj.visible || result.obj.visible || quiz.obj.visible || xrPreviewMode;
+      info.obj.visible || help.obj.visible || result.obj.visible || quiz.obj.visible || xrPreviewMode || state.arMode;
     const workbenchActive = !!F.workbench &&
       (state.disassembly.progress > 0.05 || state.assembly.active);
     if (F.workbench) menu.obj.position.x = workbenchActive ? -5.15 : -2.68;
     for (const obj of Object.values(partLabels)) obj.visible = !hideLabels && !workbenchActive;
-    for (const obj of Object.values(slotLabels)) obj.visible = !hideLabels && workbenchActive;
+    for (const [id, obj] of Object.entries(slotLabels)) {
+      // Слот (зелёная область, рамка и подпись) виден, только пока деталь лежит на столе.
+      const onTable = !!(parts[id] && parts[id].userData.onTable);
+      obj.visible = !hideLabels && workbenchActive && onTable;
+      if (slots[id]) slots[id].visible = workbenchActive && onTable;
+    }
   }
   if (xrUI && xrUI.mesh.visible) {
     const preview = params.get('xrpreview') === '1' && !renderer.xr.isPresenting;
@@ -1437,7 +1672,7 @@ function animate(now) {
     }
     xrUI.refresh();
   }
-  labelRenderer.render(scene, camera);
+  if (!state.arMode) labelRenderer.render(scene, camera);
   renderer.render(scene, camera);
   if (stats) stats.end();
 }
@@ -1521,7 +1756,7 @@ window.__VPK__ = {
   powerOn, switchLanguage, chooseLanguage, applyLanguage,
   assemblyClick: onAssemblyPartClick,
   answerQuizPart,
-  xrUI, renderer,
-  ui: { menu, info, step, toast, onboarding, help, result, quiz, partLabels, slotLabels, controls, camera, xrUI },
+  xrUI, renderer, arUI, arReticle, arPlaceModel, arSelectByCenter, endARSession, pcRoot,
+  ui: { menu, info, step, toast, onboarding, help, result, quiz, partLabels, slotLabels, controls, camera, xrUI, arUI },
   parts, scene
 };
