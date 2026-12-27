@@ -1,8 +1,8 @@
 export const VERSION = {
-  "number": "1.1",
+  "number": "1.2",
   "features": {
     "detailed": true,
-    "selection": false,
+    "selection": true,
     "inspect": false,
     "disassembly": false,
     "spatialUI": false,
