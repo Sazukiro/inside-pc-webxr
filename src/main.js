@@ -6,6 +6,7 @@ import { PARTS, ORDER, REMOVABLE, QUIZ_TARGETS, SUBSYSTEMS } from './data.js';
 import { TEXTS, fill } from './i18n.js';
 import { createScene } from './scene.js';
 import { playSound } from './audio.js';
+import { createXRUI } from './xr_ui.js';
 
 const F = VERSION.features;
 const params = new URLSearchParams(location.search);
@@ -142,6 +143,39 @@ const onboarding = addPanel('onboarding-panel', 0, 3.15, 0.8);
 const help = addPanel('help-panel', 0, 2.7, 0.8);
 const result = addPanel('result-panel', 0, 2.9, 0.8);
 const quiz = addPanel('quiz-panel', 0, 2.9, 1.0);
+
+// XR-панель: CanvasTexture, видимая только в WebXR (или в отладочном ?xrpreview=1).
+let xrUI = null;
+if (F.xrUI) {
+  xrUI = createXRUI({
+    scene, state, getT: () => T, getPart: P, getOrder, formatTime: fmtTime,
+    version: VERSION.number,
+    isHelpVisible: () => !!state.helpOpen,
+    actions: {
+      lang: switchLanguage,
+      assembly: startAssembly,
+      tutorial: () => showOnboarding(0),
+      help: showHelp,
+      disassemble: () => animateDisassembly(state.disassembly.progress > 0.5 ? 0 : 1),
+      closeCard: clearSelection,
+      'onboarding-next': () => {
+        const n = T.xr.steps.length;
+        if (state.onboarding.index + 1 >= n) endOnboarding();
+        else showOnboarding(state.onboarding.index + 1);
+      },
+      'onboarding-skip': endOnboarding,
+      'close-help': () => { state.helpOpen = false; setVisible(help.obj, false); },
+      'quiz-again': () => { state.quiz = { active: true, index: 0, correct: 0, finished: false }; renderQuiz(); },
+      'quiz-close': closeQuiz,
+      'exit-assembly': exitAssembly,
+      repeat: startAssembly,
+      quiz: showQuiz,
+      power: powerOn,
+      free: exitAssembly
+    }
+  });
+  if (params.get('xrpreview') === '1') xrUI.setVisible(true);
+}
 
 const trayLabelEl = document.createElement('div');
 trayLabelEl.className = 'tray-label';
@@ -875,6 +909,7 @@ function showHelp() {
     <ul class="facts">${T.help.lines.map((l) => `<li>${l}</li>`).join('')}</ul>
     <div class="button-row"><button class="btn btn-primary" data-action="close-help">${esc(T.help.close)}</button></div>`;
   setVisible(help.obj, true);
+  state.helpOpen = true;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1204,6 +1239,7 @@ onboarding.el.addEventListener('click', (e) => {
 help.el.addEventListener('click', (e) => {
   if (e.target.closest('button[data-action="close-help"]')) {
     setVisible(help.obj, false);
+    state.helpOpen = false;
     sfx('click');
   }
 });
@@ -1213,7 +1249,7 @@ window.addEventListener('keydown', (e) => {
     if (state.inspect) endInspect();
     else if (state.onboarding.active) endOnboarding();
     else if (state.quiz.active) closeQuiz();
-    else if (help.obj.visible) setVisible(help.obj, false);
+    else if (help.obj.visible || state.helpOpen) { setVisible(help.obj, false); state.helpOpen = false; }
     else if (state.assembly.active) exitAssembly();
   } else if (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') {
     resetView();
@@ -1257,6 +1293,15 @@ if (F.xr) {
       const origin = new THREE.Vector3().setFromMatrixPosition(controller.matrixWorld);
       const direction = new THREE.Vector3(0, 0, -1).transformDirection(controller.matrixWorld);
       xrRay.set(origin, direction);
+      if (xrUI && xrUI.mesh.visible) {
+        xrUI.mesh.updateMatrixWorld();
+        const uiHits = xrRay.intersectObject(xrUI.mesh, false);
+        if (uiHits.length) {
+          if (xrUI.handleUV(uiHits[0].uv)) sfx('click');
+          return;
+        }
+      }
+      if (state.onboarding.active || state.helpOpen) return;
       const hits = xrRay.intersectObjects(hitboxes, false);
       if (hits.length) {
         const id = hits[0].object.userData.partId;
@@ -1276,10 +1321,12 @@ if (F.xr) {
   }
 
   renderer.xr.addEventListener('sessionstart', () => {
+    if (!state.started) startExperience({ skipOnboarding: true });
     controls.enabled = false;
     for (const c of xrControllers) { c.visible = true; c.userData.rayLine.visible = true; }
     for (const m of teleportMarkers) m.visible = true;
     for (const obj of [menu.obj, info.obj, help.obj, onboarding.obj, step.obj, result.obj, quiz.obj]) setVisible(obj, false);
+    if (xrUI) { xrUI.setVisible(true); xrUI.refresh(true); }
   });
 
   renderer.xr.addEventListener('sessionend', () => {
@@ -1287,7 +1334,19 @@ if (F.xr) {
     rig.position.set(0, 0, 0);
     for (const c of xrControllers) { c.visible = false; c.userData.rayLine.visible = false; }
     for (const m of teleportMarkers) m.visible = false;
-    if (state.started) { setVisible(menu.obj, true); renderMenu(); }
+    if (xrUI) xrUI.setVisible(false);
+    if (state.started) {
+      if (state.onboarding.active) showOnboarding(state.onboarding.index);
+      else if (state.quiz.active) { setVisible(quiz.obj, true); renderQuiz(); }
+      else if (state.assembly.active) { setVisible(step.obj, true); renderStepPanel(); }
+      else if (state.assembly.completed && state.lastResult) { setVisible(result.obj, true); renderResult(); }
+      else {
+        setVisible(menu.obj, true);
+        renderMenu();
+        if (state.selectedId) { renderInfo(state.selectedId); setVisible(info.obj, true); }
+        if (state.helpOpen) showHelp();
+      }
+    }
   });
 }
 
@@ -1341,15 +1400,42 @@ function animate(now) {
       p.mesh.position.copy(p.curve.getPointAt(u));
     }
   }
+  const xrPreviewMode = !!xrUI && params.get('xrpreview') === '1' && !renderer.xr.isPresenting;
+  if (xrPreviewMode) {
+    for (const obj of [menu.obj, info.obj, help.obj, onboarding.obj, step.obj, result.obj, quiz.obj]) setVisible(obj, false);
+  }
   if (controls.enabled) controls.update();
   if (F.spatialUI) {
     const hideLabels = !!state.inspect || state.onboarding.active ||
-      info.obj.visible || help.obj.visible || result.obj.visible || quiz.obj.visible;
+      info.obj.visible || help.obj.visible || result.obj.visible || quiz.obj.visible || xrPreviewMode;
     const workbenchActive = !!F.workbench &&
       (state.disassembly.progress > 0.05 || state.assembly.active);
     if (F.workbench) menu.obj.position.x = workbenchActive ? -5.15 : -2.68;
     for (const obj of Object.values(partLabels)) obj.visible = !hideLabels && !workbenchActive;
     for (const obj of Object.values(slotLabels)) obj.visible = !hideLabels && workbenchActive;
+  }
+  if (xrUI && xrUI.mesh.visible) {
+    const preview = params.get('xrpreview') === '1' && !renderer.xr.isPresenting;
+    if (renderer.xr.isPresenting || preview) {
+      const xrCam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+      xrCam.updateMatrixWorld(true);
+      const pos = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      xrCam.getWorldPosition(pos);
+      xrCam.getWorldQuaternion(quat);
+      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(quat);
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quat);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(quat);
+      const dist = renderer.xr.isPresenting ? 1.22 : 2.45;
+      const left = renderer.xr.isPresenting ? 0.57 : 0.95;
+      const down = renderer.xr.isPresenting ? 0.18 : 0.22;
+      xrUI.mesh.position.copy(pos)
+        .addScaledVector(dir, dist)
+        .addScaledVector(right, -left)
+        .addScaledVector(up, -down);
+      xrUI.mesh.quaternion.copy(quat);
+    }
+    xrUI.refresh();
   }
   labelRenderer.render(scene, camera);
   renderer.render(scene, camera);
@@ -1435,6 +1521,7 @@ window.__VPK__ = {
   powerOn, switchLanguage, chooseLanguage, applyLanguage,
   assemblyClick: onAssemblyPartClick,
   answerQuizPart,
-  ui: { menu, info, step, toast, onboarding, help, result, quiz, partLabels, slotLabels, controls, camera },
+  xrUI, renderer,
+  ui: { menu, info, step, toast, onboarding, help, result, quiz, partLabels, slotLabels, controls, camera, xrUI },
   parts, scene
 };

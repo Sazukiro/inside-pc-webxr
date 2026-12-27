@@ -5,6 +5,27 @@ export const TEXTS = {
     meta: { title: 'Внутри ПК — интерактивная модель устройства компьютера' },
     lang: { choose: 'Выберите язык', sub: 'Choose your language', ru: 'Русский', en: 'English' },
     brand: { title: 'ВНУТРИ ПК', subtitle: 'интерактивная модель устройства компьютера' },
+    xr: {
+      kicker: 'WebXR-интерфейс',
+      welcome: 'Наведите луч контроллера на деталь и нажмите trigger. Меню с кнопками находится слева и следует за взглядом.',
+      controls: 'Поворачивайте голову, чтобы осмотреться. Луч выбирает детали и кнопки. Телепорт — по кольцам на полу.',
+      steps: [
+        { title: 'Вы в WebXR', text: 'Сцена и стол перед вами. Луч контроллера — ваш курсор. Меню с кнопками находится слева и следует за взглядом.' },
+        { title: 'Осмотр', text: 'Поворачивайте голову, чтобы осмотреться. Наведите луч на деталь и нажмите trigger — откроется карточка на XR-панели.' },
+        { title: 'Разборка', text: 'Кнопка «Разобрать» переносит детали на Workbench, «Собрать» возвращает их. Ползунок в XR не используется — применяйте кнопки.' },
+        { title: 'Сборка', text: 'Нажмите «Сборка по шагам». Порядок: PSU → Motherboard → CPU → Cooler → RAM → GPU → SSD. Нажимайте trigger на нужной детали.' },
+        { title: 'Финал', text: 'После сборки нажмите «Включить ПК». Затем можно пройти викторину. Для выхода используйте системное меню шлема.' }
+      ],
+      help: [
+        'Луч контроллера: наведите на деталь или кнопку и нажмите trigger.',
+        'Поворот головы — обзор; телепорт — наведите луч на кольцо на полу и нажмите trigger.',
+        '«Сборка по шагам» запускает порядок; нажимайте trigger на нужной детали.',
+        '«Разобрать» / «Собрать» переносят детали на Workbench и обратно.',
+        '«Включить ПК» доступно после сборки; «Викторина» — после результата.',
+        'Язык переключается кнопкой в XR-меню.',
+        'Выход — системной кнопкой шлема; после выхода DOM-меню вернётся на экран.'
+      ]
+    },
     start: {
       kicker: 'WebXR · интерактивная 3D-модель',
       title: 'ВНУТРИ ПК',
@@ -95,6 +116,27 @@ export const TEXTS = {
     meta: { title: 'Inside the PC — interactive computer model' },
     lang: { choose: 'Выберите язык', sub: 'Choose your language', ru: 'Русский', en: 'English' },
     brand: { title: 'INSIDE THE PC', subtitle: 'interactive model of a desktop computer' },
+    xr: {
+      kicker: 'WebXR interface',
+      welcome: 'Point the controller ray at a part and press the trigger. The button panel is on your left and follows your view.',
+      controls: 'Turn your head to look around. The ray selects parts and buttons. Teleport using the rings on the floor.',
+      steps: [
+        { title: 'You are in WebXR', text: 'The desk and PC are in front of you. The controller ray is your pointer. The button panel is on your left and follows your view.' },
+        { title: 'Explore', text: 'Turn your head to look around. Point the ray at a part and press the trigger — its card appears on the XR panel.' },
+        { title: 'Disassembly', text: 'The Disassemble button moves parts to the Workbench; Assemble brings them back. The slider is not used in XR — use the buttons.' },
+        { title: 'Assembly', text: 'Press Assembly steps. Order: PSU → Motherboard → CPU → Cooler → RAM → GPU → SSD. Press the trigger on the required part.' },
+        { title: 'Finish', text: 'After assembly press Power on. Then try the quiz. Use the headset system menu to exit.' }
+      ],
+      help: [
+        'Controller ray: point at a part or button and press the trigger.',
+        'Head turn — look around; teleport — point the ray at a floor ring and press the trigger.',
+        'Assembly steps starts the order; press the trigger on the required part.',
+        'Disassemble / Assemble moves parts to the Workbench and back.',
+        'Power on is available after assembly; Quiz — after the result.',
+        'Switch the language with the button in the XR panel.',
+        'Exit with the headset system button; after exit the DOM menu returns to the screen.'
+      ]
+    },
     start: {
       kicker: 'WebXR · interactive 3D model',
       title: 'INSIDE THE PC',

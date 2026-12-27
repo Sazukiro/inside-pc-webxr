@@ -1,3 +1,5 @@
-Веб-сборка версии v2.5 не развёрнута.
+﻿Веб-сборка версии v2.6 не развёрнута.
 Локальный запуск: python -m http.server 8000 из корня репозитория → http://localhost:8000/src/
 После ручной публикации на GitHub Pages: https://<username>.github.io/<repo>/src/
+Предпросмотр XR-панели без шлема: http://localhost:8000/src/?demo=scene&lang=ru&xrpreview=1
+
