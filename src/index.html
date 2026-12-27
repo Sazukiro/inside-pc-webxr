@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#06101c">
+  <meta name="description" content="Внутри ПК — интерактивная 3D/WebXR-модель устройства компьютера для студентов и школьников.">
+  <title>Внутри ПК — интерактивная модель устройства компьютера</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.js",
+      "three/addons/": "./vendor/addons/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <canvas id="scene" aria-label="Интерактивная 3D-модель системного блока: вращайте камеру мышью, выбирайте компоненты нажатием"></canvas>
+  </div>
+
+  <div id="hud" aria-hidden="true">
+    <div class="brand">
+      <span class="brand-title">ВНУТРИ ПК</span>
+      <span class="brand-sub">интерактивная модель устройства компьютера</span>
+    </div>
+    <span class="hud-ver" id="ver-hud"></span>
+  </div>
+
+  <div id="start-screen">
+    <div class="start-card">
+      <div class="start-kicker">WebXR · интерактивная 3D-модель</div>
+      <h1>ВНУТРИ ПК</h1>
+      <p class="start-lead">Рассмотрите системный блок со всех сторон, узнайте назначение каждого компонента и соберите компьютер по шагам — прямо в браузере, без установки.</p>
+      <div class="start-chips">
+        <span>3D-осмотр</span>
+        <span>5 шагов сборки</span>
+        <span>WebXR</span>
+        <span>работает на ноутбуке и смартфоне</span>
+      </div>
+      <button id="start-btn" type="button">Запустить 3D-тур</button>
+      <p class="start-hint">Вращение камеры — зажмите и потяните · масштаб — колесо мыши · выбор детали — нажатие. Сенсорные жесты поддерживаются.</p>
+      <div class="start-version" id="ver-start"></div>
+    </div>
+  </div>
+
+  <div id="fatal" hidden></div>
+  <noscript>Для работы приложения включите JavaScript.</noscript>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+# dependencies and local tooling
+node_modules/
+.pnpm-store/
+__pycache__/
+
+# build / temp
+dist/
+.vite/
+*.tsbuildinfo
+
+# logs and local files
+*.log
+tools/_server.pid
+tools/_chrome_*.txt
+tools/_dump.html
+tools/preview_scene.png
+tools/app_preview/
+
+# local HTTPS certificates (never commit private keys)
+.local-https/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+docs/
