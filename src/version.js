@@ -1,13 +1,13 @@
 export const VERSION = {
-  "number": "1.5",
+  "number": "1.6",
   "features": {
     "detailed": true,
     "selection": true,
     "inspect": true,
     "disassembly": true,
     "spatialUI": true,
-    "audio": false,
-    "feedback": false,
+    "audio": true,
+    "feedback": true,
     "assembly": false,
     "xr": false,
     "quiz": false,
