@@ -1,5 +1,5 @@
 export const VERSION = {
-  "number": "1.8",
+  "number": "1.9",
   "features": {
     "detailed": true,
     "selection": true,
@@ -10,7 +10,7 @@ export const VERSION = {
     "feedback": true,
     "assembly": true,
     "xr": true,
-    "quiz": false,
-    "persistence": false
+    "quiz": true,
+    "persistence": true
   }
 };
