@@ -49,6 +49,17 @@ export function playSound(name) {
       case 'rotate':
         blip(300, 0, 0.025, 'sine', 0.018);
         break;
+      case 'grab':
+        blip(440, 0, 0.06, 'triangle', 0.04);
+        blip(620, 0.045, 0.07, 'sine', 0.035);
+        break;
+      case 'drop':
+        blip(520, 0, 0.05, 'triangle', 0.05);
+        blip(760, 0.04, 0.1, 'sine', 0.045);
+        break;
+      case 'post':
+        blip(880, 0, 0.2, 'square', 0.04);
+        break;
       case 'success':
         blip(660, 0, 0.09, 'sine', 0.055);
         blip(880, 0.08, 0.09, 'sine', 0.055);

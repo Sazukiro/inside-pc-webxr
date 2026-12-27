@@ -1,16 +1,1 @@
-export const VERSION = {
-  "number": "1.9",
-  "features": {
-    "detailed": true,
-    "selection": true,
-    "inspect": true,
-    "disassembly": true,
-    "spatialUI": true,
-    "audio": true,
-    "feedback": true,
-    "assembly": true,
-    "xr": true,
-    "quiz": true,
-    "persistence": true
-  }
-};
+export const VERSION = { number: '2.0', features: {"assembly": true, "audio": true, "billboard": true, "cameraFocus": true, "detailed": true, "disassembly": true, "feedback": true, "inspect": true, "persistence": true, "quiz": true, "selection": true, "spatialUI": true, "xr": true} };

@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { PARTS } from './data.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {
+  createPcbTexture, createCpuTexture, createRamTexture, createGpuTexture,
+  createPsuTexture, createSsdTexture, createHddTexture, createSignTexture, createMonitor
+} from './textures.js';
 
 /* ------------------------------------------------------------------ */
 /*  Материалы и геометрические помощники                              */
@@ -18,6 +23,14 @@ function std(color, opts = {}) {
 
 function box(parent, w, h, d, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  m.position.set(x, y, z);
+  m.rotation.set(rx, ry, rz);
+  parent.add(m);
+  return m;
+}
+
+function rbox(parent, w, h, d, radius, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, radius), material);
   m.position.set(x, y, z);
   m.rotation.set(rx, ry, rz);
   parent.add(m);
@@ -61,6 +74,10 @@ function invisibleHitbox(part, id) {
 /* ------------------------------------------------------------------ */
 export function createScene(canvas, opts = {}) {
   const detailed = !!opts.detailed;
+  const useTextures = !!opts.textures;
+  const useWorkbench = !!opts.workbench;
+  const usePower = !!opts.powerOn;
+  const useFlow = !!opts.flow;
 
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -76,6 +93,13 @@ export function createScene(canvas, opts = {}) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x06101c);
   scene.fog = new THREE.Fog(0x06101c, 13, 27);
+  if (useTextures) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new RoomEnvironment();
+    scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+    envScene.dispose?.();
+    pmrem.dispose();
+  }
 
   const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 70);
   camera.position.set(5.4, 3.25, 6.9);
@@ -151,6 +175,12 @@ export function createScene(canvas, opts = {}) {
   box(pcRoot, 1.72, 0.055, 0.055, caseMat, 0, 2.07, -0.46);
   const caseOutline = edges(pcRoot, 1.72, 2.08, 0.98, 0x3f7d97, 0.42);
   caseOutline.position.set(0, 1.04, 0);
+  // Корпус как выбираемый компонент: верхняя крышка и рама.
+  const caseGroup = new THREE.Group();
+  caseGroup.userData.partId = 'case';
+  pcRoot.add(caseGroup);
+  box(caseGroup, 1.72, 0.04, 0.98, caseMat, 0, 2.075, 0);
+  edges(caseGroup, 1.72, 0.04, 0.98, 0x3f7d97, 0.42).position.set(0, 2.075, 0);
 
   // маленькая светящаяся полоска на корпусе
   const strip = box(pcRoot, 1.1, 0.03, 0.03, std(0x2dd4bf, { emissive: 0x0f7a70, emissiveIntensity: 1.3 }), 0, 2.03, 0.43);
@@ -160,7 +190,7 @@ export function createScene(canvas, opts = {}) {
   psu.position.set(0.08, 0.25, -0.13);
   psu.userData.partId = 'psu';
   pcRoot.add(psu);
-  box(psu, 0.86, 0.36, 0.62, std(0x1b2737, { roughness: 0.5, metalness: 0.45 }));
+  rbox(psu, 0.86, 0.36, 0.62, 0.05, std(0x1b2737, { roughness: 0.5, metalness: 0.45 }));
   const psuRing = new THREE.Mesh(
     new THREE.RingGeometry(0.075, 0.16, 28),
     new THREE.MeshBasicMaterial({ color: 0x35566e, side: THREE.DoubleSide })
@@ -168,6 +198,15 @@ export function createScene(canvas, opts = {}) {
   psuRing.position.set(0, 0, 0.316);
   psu.add(psuRing);
   cyl(psu, 0.045, 0.045, 0.022, std(0x6a7d91, { metalness: 0.6 }), 0, 0, 0.322);
+
+  // жёсткий диск (статичный компонент, не входит в основной сценарий сборки)
+  const hdd = new THREE.Group();
+  hdd.position.set(-0.52, 0.27, -0.04);
+  hdd.userData.partId = 'hdd';
+  pcRoot.add(hdd);
+  box(hdd, 0.42, 0.22, 0.55, std(0x3c4b5c, { roughness: 0.5, metalness: 0.5 }));
+  box(hdd, 0.32, 0.05, 0.45, std(0x1b2635, { roughness: 0.6, metalness: 0.3 }), 0, 0.11, 0);
+  edges(hdd, 0.42, 0.22, 0.55, 0x8496aa, 0.5);
 
   // материнская плата
   const board = new THREE.Group();
@@ -238,8 +277,9 @@ export function createScene(canvas, opts = {}) {
   gpu.position.set(0.08, 0.78, -0.15);
   gpu.userData.partId = 'gpu';
   pcRoot.add(gpu);
-  box(gpu, 1.0, 0.30, 0.14, std(0x1f2d40, { roughness: 0.5, metalness: 0.4 }), 0, 0, 0);
+  rbox(gpu, 1.0, 0.30, 0.14, 0.035, std(0x1f2d40, { roughness: 0.5, metalness: 0.4 }), 0, 0, 0);
   box(gpu, 0.90, 0.035, 0.145, std(0x2c3b52, { metalness: 0.5 }), 0, 0.165, 0);
+  gpu.userData.fanSpins = [];
   for (const dx of [-0.24, 0.24]) {
     const fan = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.028, 28), std(0x0b1422, { metalness: 0.3 }));
     fan.rotation.x = Math.PI / 2;
@@ -249,6 +289,7 @@ export function createScene(canvas, opts = {}) {
     hub.rotation.x = Math.PI / 2;
     hub.position.set(dx, 0, 0.095);
     gpu.add(hub);
+    gpu.userData.fanSpins.push(fan, hub);
   }
   box(gpu, 0.04, 0.25, 0.02, std(0x9eafc2, { metalness: 0.6 }), -0.5, 0, 0.01);
 
@@ -271,9 +312,12 @@ export function createScene(canvas, opts = {}) {
     fanHub.rotation.x = Math.PI / 2;
     fanHub.position.set(0, 0, 0.125);
     cooler.add(fanHub);
+    const fanSpin = new THREE.Group();
+    cooler.add(fanSpin);
+    cooler.userData.fanSpin = fanSpin;
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
-      const blade = box(cooler, 0.17, 0.055, 0.02, std(0x3f546b, { metalness: 0.3 }), 0.135 * Math.cos(a), 0.135 * Math.sin(a), 0.126, 0, 0, a);
+      const blade = box(fanSpin, 0.17, 0.055, 0.02, std(0x3f546b, { metalness: 0.3 }), 0.135 * Math.cos(a), 0.135 * Math.sin(a), 0.126, 0, 0, a);
     }
     // две защёлки
     for (const dx of [-0.29, 0.29]) {
@@ -282,18 +326,75 @@ export function createScene(canvas, opts = {}) {
   }
 
   // вспомогательные группы
-  const parts = { board, psu, cpu, ram, ssd, gpu };
+  const parts = { case: caseGroup, board, psu, hdd, cpu, ram, ssd, gpu };
   if (cooler) parts.cooler = cooler;
 
-  // метки, смещения для разборки и позиции лотка
+  // Процедурные текстуры (v2.2+). Наносятся как тонкие текстурные плоскости.
+  if (useTextures) {
+    const addPlane = (parent, w, h, tex, x = 0, y = 0, z = 0, matOpts = {}) => {
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.25, ...matOpts })
+      );
+      plane.position.set(x, y, z);
+      parent.add(plane);
+      return plane;
+    };
+    addPlane(board, 1.245, 1.455, createPcbTexture(), 0, 0, 0.028, { transparent: false, metalness: 0.15 });
+    addPlane(cpu, 0.335, 0.335, createCpuTexture(), 0, 0, 0.031);
+    for (const dx of [-0.045, 0.045]) {
+      addPlane(ram, 0.065, 0.655, createRamTexture(), dx, 0, 0.030);
+    }
+    addPlane(ssd, 0.56, 0.096, createSsdTexture(), 0, 0, 0.025);
+    addPlane(gpu, 0.98, 0.275, createGpuTexture(), 0, 0, 0.073);
+    addPlane(psu, 0.32, 0.16, createPsuTexture(), 0.22, 0.05, 0.318);
+    addPlane(hdd, 0.38, 0.20, createHddTexture(), 0, 0.005, 0.278);
+    // стеклянная боковая панель
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x8ed8e6, transparent: true, opacity: 0.11, roughness: 0.08,
+      metalness: 0.0, clearcoat: 1.0, depthWrite: false
+    });
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.65, 2.0), glassMat);
+    glass.position.set(0, 1.05, 0.505);
+    pcRoot.add(glass);
+    // контактные площадки RAM — небольшой InstancedMesh
+    const contactGeo = new THREE.BoxGeometry(0.012, 0.03, 0.008);
+    const contactMat = new THREE.MeshStandardMaterial({ color: 0xd8b250, metalness: 0.8, roughness: 0.25 });
+    const inst = new THREE.InstancedMesh(contactGeo, contactMat, 24);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < 24; i++) {
+      dummy.position.set(-0.33 + i * 0.024, -0.36, 0.033);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    ram.add(inst);
+  }
+
+  // метки, смещения для разборки, позиции лотка (v1.x) и рабочего стола (v2.1+)
   const meta = {
-    board: { labelOffset: [-0.85, 0.72, 0.03], explode: [0, 0.0, 0.03], tray: null },
-    psu:   { labelOffset: [-0.68, -0.25, 0], explode: [0, 0.02, 0.42], tray: null },
-    cpu:   { labelOffset: [-0.68, 0.26, 0], explode: [0, 0.30, 0.50], tray: { pos: [-1.35, 0.11, 0.86], rot: [-Math.PI / 2, 0, 0] } },
-    ram:   { labelOffset: [0.74, 0.14, 0], explode: [0, 0.14, 0.55], tray: { pos: [-0.80, 0.39, 0.86], rot: [0, 0, 0] } },
-    ssd:   { labelOffset: [-0.66, -0.18, 0], explode: [-0.22, 0.04, 0.42], tray: { pos: [-0.22, 0.055, 0.86], rot: [-Math.PI / 2, 0, 0] } },
-    gpu:   { labelOffset: [0.66, -0.46, 0], explode: [0, -0.04, 0.54], tray: { pos: [0.50, 0.19, 0.86], rot: [0, 0, 0] } },
-    cooler:{ labelOffset: [0.58, 0.54, 0], explode: [0, 0.53, 0.52], tray: { pos: [1.26, 0.30, 0.86], rot: [0, 0, 0] } }
+    case:  { labelOffset: [0.8, 0.85, 0.55], explode: [0, 0, 0], tray: null, table: null },
+    board: { labelOffset: [-0.85, 0.98, 0.03], explode: [0, 0.0, 0.03], tray: null,
+             table: { pos: [-1.72, 0.74, 0.95], rot: [0, 0, 0] } },
+    psu:   { labelOffset: [-0.68, -0.25, 0], explode: [0, 0.02, 0.42], tray: null,
+             table: { pos: [-0.55, 0.20, 0.78], rot: [0, 0, 0] } },
+    hdd:   { labelOffset: [-0.44, 0.24, 0], explode: [0, 0.05, 0.45], tray: null,
+             table: { pos: [-0.55, 0.12, 1.39], rot: [0, 0, 0] } },
+    cpu:   { labelOffset: [-0.68, 0.26, 0], explode: [0, 0.30, 0.50],
+             tray: { pos: [-1.35, 0.11, 0.86], rot: [-Math.PI / 2, 0, 0] },
+             table: { pos: [0.34, 0.06, 0.60], rot: [-Math.PI / 2, 0, 0] } },
+    ram:   { labelOffset: [0.74, 0.14, 0], explode: [0, 0.14, 0.55],
+             tray: { pos: [-0.80, 0.39, 0.86], rot: [0, 0, 0] },
+             table: { pos: [1.30, 0.39, 0.68], rot: [0, 0, 0] } },
+    ssd:   { labelOffset: [-0.66, -0.18, 0], explode: [-0.22, 0.04, 0.42],
+             tray: { pos: [-0.22, 0.055, 0.86], rot: [-Math.PI / 2, 0, 0] },
+             table: { pos: [0.34, 0.045, 1.55], rot: [-Math.PI / 2, 0, 0] } },
+    gpu:   { labelOffset: [0.66, -0.46, 0], explode: [0, -0.04, 0.54],
+             tray: { pos: [0.50, 0.19, 0.86], rot: [0, 0, 0] },
+             table: { pos: [1.30, 0.16, 1.26], rot: [0, 0, 0] } },
+    cooler:{ labelOffset: [0.58, 0.54, 0], explode: [0, 0.53, 0.52],
+             tray: { pos: [1.26, 0.30, 0.86], rot: [0, 0, 0] },
+             table: { pos: [0.34, 0.30, 1.10], rot: [0, 0, 0] } }
   };
 
   for (const [id, part] of Object.entries(parts)) {
@@ -301,13 +402,19 @@ export function createScene(canvas, opts = {}) {
     part.userData.assembled = { position: part.position.clone(), quaternion: part.quaternion.clone() };
     part.userData.labelOffset = new THREE.Vector3(...m.labelOffset);
     part.userData.explodeOffset = new THREE.Vector3(...m.explode);
+    part.userData.id = id;
     if (m.tray) {
       part.userData.tray = {
         position: new THREE.Vector3(...m.tray.pos),
         quaternion: new THREE.Quaternion().setFromEuler(new THREE.Euler(...m.tray.rot))
       };
     }
-    part.userData.baseName = PARTS[id].title;
+    if (m.table) {
+      part.userData.table = {
+        position: new THREE.Vector3(...m.table.pos),
+        quaternion: new THREE.Quaternion().setFromEuler(new THREE.Euler(...m.table.rot))
+      };
+    }
   }
 
   // хитбоксы для Raycaster
@@ -332,6 +439,114 @@ export function createScene(canvas, opts = {}) {
   tray.visible = false;
   pcRoot.add(tray);
 
+  // Workbench: стол перед ПК со слотами (v2.1+)
+  const workbench = new THREE.Group();
+  workbench.visible = false;
+  pcRoot.add(workbench);
+  const slots = {};
+  if (useWorkbench) {
+    const wbMat = new THREE.MeshStandardMaterial({
+      color: 0x0f2a33, roughness: 0.82, metalness: 0.12, transparent: true, opacity: 0.55
+    });
+    box(workbench, 4.65, 0.014, 1.36, wbMat, -0.2, 0.006, 1.06);
+    const wbEdge = edges(workbench, 4.65, 0.014, 1.36, 0x2dd4bf, 0.42);
+    wbEdge.position.set(-0.2, 0.006, 1.06);
+    const slotSizes = {
+      board: [1.35, 0.26], psu: [0.98, 0.72], hdd: [0.52, 0.62], cpu: [0.42, 0.42],
+      ram: [0.28, 0.28], ssd: [0.62, 0.18], gpu: [1.08, 0.24], cooler: [0.70, 0.70]
+    };
+    for (const [id, [w, d]] of Object.entries(slotSizes)) {
+      const p = parts[id] && parts[id].userData.table ? parts[id].userData.table.position : null;
+      if (!p) continue;
+      const s = new THREE.Mesh(
+        new THREE.BoxGeometry(w, 0.006, d),
+        new THREE.MeshBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.10, depthWrite: false })
+      );
+      s.position.set(p.x, 0.012, p.z);
+      s.userData.slotId = id;
+      workbench.add(s);
+      const se = edges(workbench, w, 0.006, d, 0x2dd4bf, 0.45);
+      se.position.set(p.x, 0.012, p.z);
+      slots[id] = s;
+    }
+    workbench.visible = true;
+  }
+
+  // Монитор с BIOS/POST-текстом (v2.4+)
+  let monitor = null;
+  if (usePower) {
+    const mon = createMonitor();
+    const mg = new THREE.Group();
+    mg.position.set(1.95, 1.25, -0.22);
+    mg.rotation.y = -0.15;
+    pcRoot.add(mg);
+    box(mg, 1.45, 0.92, 0.06, std(0x101a2a, { roughness: 0.5, metalness: 0.3 }), 0, 0, 0);
+    const screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.30, 0.79),
+      new THREE.MeshBasicMaterial({ map: mon.texture })
+    );
+    screen.position.set(0, 0, 0.034);
+    mg.add(screen);
+    box(mg, 0.08, 0.55, 0.08, std(0x1b2a3c, { metalness: 0.4 }), 0, -0.69, -0.02);
+    box(mg, 0.75, 0.04, 0.45, std(0x1b2a3c, { metalness: 0.4 }), 0, -0.985, 0.02);
+    monitor = { group: mg, texture: mon.texture, draw: mon.draw };
+  }
+
+  // Визуализация воздушного потока и потоков данных (v2.4+)
+  let flow = null;
+  if (useFlow) {
+    const airflowGroup = new THREE.Group();
+    const dataflowGroup = new THREE.Group();
+    airflowGroup.visible = false;
+    dataflowGroup.visible = false;
+    pcRoot.add(airflowGroup);
+    pcRoot.add(dataflowGroup);
+    const particles = [];
+    const addFlow = (group, pts, color, radius = 0.011) => {
+      const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
+      const tube = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 32, radius, 6, false),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55 })
+      );
+      group.add(tube);
+      const dot = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 2.2, 8, 8),
+        new THREE.MeshBasicMaterial({ color })
+      );
+      group.add(dot);
+      particles.push({ curve, mesh: dot, group });
+      return curve;
+    };
+    for (const x of [-0.55, 0, 0.55]) {
+      addFlow(airflowGroup, [
+        [x, 0.3, 0.36], [x, 0.9, 0.5], [x, 1.65, 0.38], [x, 2.03, 0.08]
+      ], 0x60c8ff, 0.010);
+    }
+    addFlow(dataflowGroup, [[0.05, 1.51, -0.19], [0.25, 1.59, -0.16], [0.53, 1.41, -0.17]], 0xfbbf24, 0.012);
+    addFlow(dataflowGroup, [[0.05, 1.51, -0.19], [0.1, 1.18, -0.1], [0.08, 0.8, -0.07]], 0xfbbf24, 0.012);
+    addFlow(dataflowGroup, [[-0.1, 1.14, -0.25], [-0.1, 1.07, -0.17]], 0xa78bfa, 0.012);
+    flow = { airflowGroup, dataflowGroup, particles };
+  }
+
+  // 3D-билборд с названием (v2.0+)
+  let billboard = null;
+  if (opts.billboard) {
+    let tex = createSignTexture('ВНУТРИ ПК', 'интерактивная модель устройства компьютера');
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.65), mat);
+    mesh.position.set(0, 2.42, -0.25);
+    pcRoot.add(mesh);
+    billboard = {
+      mesh, material: mat,
+      setText(text, subtitle) {
+        const old = mat.map;
+        mat.map = createSignTexture(text, subtitle);
+        mat.needsUpdate = true;
+        if (old) old.dispose();
+      }
+    };
+  }
+
   // маркеры телепортации для WebXR
   const teleportMarkers = [];
   for (const [x, z] of [[-2.4, 1.8], [0, 2.6], [2.4, 1.8]]) {
@@ -348,6 +563,7 @@ export function createScene(canvas, opts = {}) {
   }
 
   return {
-    renderer, scene, camera, rig, controls, pcRoot, parts, hitboxes, tray, teleportMarkers
+    renderer, scene, camera, rig, controls, pcRoot, parts, hitboxes, tray, teleportMarkers,
+    workbench, slots, monitor, flow, billboard, strip
   };
 }

@@ -2,39 +2,29 @@ import * as THREE from 'three';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { VERSION } from './version.js';
-import { PARTS, ASSEMBLY_ORDER, QUIZ } from './data.js';
+import { PARTS, ORDER, REMOVABLE, QUIZ_TARGETS, SUBSYSTEMS } from './data.js';
+import { TEXTS, fill } from './i18n.js';
 import { createScene } from './scene.js';
 import { playSound } from './audio.js';
 
 const F = VERSION.features;
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('scene');
+const OLD_ORDER = ['cpu', 'ram', 'ssd', 'gpu', 'cooler'];
+const LANG_KEY = 'vpk_lang';
 
-let ctx;
-try {
-  ctx = createScene(canvas, { detailed: F.detailed });
-} catch (err) {
-  const fatal = document.getElementById('fatal');
-  if (fatal) {
-    fatal.hidden = false;
-    fatal.textContent = 'Не удалось запустить 3D-сцену. Откройте страницу в браузере с поддержкой WebGL 2. ' + (err && err.message ? err.message : '');
-  }
-  throw err;
+function safeGet(key) {
+  try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+function safeSet(key, value) {
+  try { localStorage.setItem(key, value); } catch (e) {}
 }
 
-const { renderer, scene, camera, rig, controls, parts, hitboxes, tray, teleportMarkers } = ctx;
-
-const labelRenderer = new CSS2DRenderer();
-labelRenderer.setSize(window.innerWidth, window.innerHeight);
-labelRenderer.domElement.className = 'label-layer';
-labelRenderer.domElement.style.position = 'absolute';
-labelRenderer.domElement.style.top = '0';
-labelRenderer.domElement.style.left = '0';
-labelRenderer.domElement.style.pointerEvents = 'none';
-labelRenderer.domElement.style.zIndex = '2';
-document.getElementById('app').appendChild(labelRenderer.domElement);
-
-const state = {
+let savedLang = safeGet(LANG_KEY);
+const forcedLang = params.get('lang');
+let state;
+state = {
+  lang: (forcedLang === 'ru' || forcedLang === 'en') ? forcedLang : ((savedLang === 'ru' || savedLang === 'en') ? savedLang : 'ru'),
   started: false,
   selectedId: null,
   hoveredId: null,
@@ -46,27 +36,68 @@ const state = {
   xrAvailable: null,
   lastResult: null,
   bestTime: null,
-  bestQuiz: null
+  bestQuiz: null,
+  workbenchAnim: null,
+  grab: null,
+  airflow: false,
+  dataflow: false,
+  subsystem: null,
+  powered: false,
+  helpOpen: false
 };
-
-const animations = [];
-let asmTimer = null;
-let toastTimer = null;
-let hoverRaf = null;
-let inspectDrag = null;
+let T = TEXTS[state.lang];
 
 if (F.persistence) {
-  try {
-    const t = localStorage.getItem('vpk_best_time');
-    if (t) state.bestTime = Number(t);
-    const q = localStorage.getItem('vpk_quiz_best');
-    if (q) state.bestQuiz = Number(q);
-  } catch (e) {}
+  const t = safeGet('vpk_best_time');
+  if (t) state.bestTime = Number(t);
+  const q = safeGet('vpk_quiz_best');
+  if (q) state.bestQuiz = Number(q);
 }
 
-/* ------------------------------------------------------------------ */
-/*  Вспомогательные функции                                           */
-/* ------------------------------------------------------------------ */
+let ctx;
+try {
+  ctx = createScene(canvas, {
+    detailed: true,
+    workbench: !!F.workbench,
+    textures: !!F.textures,
+    powerOn: !!F.powerOn,
+    flow: !!F.flow,
+    billboard: !!F.billboard
+  });
+} catch (err) {
+  const fatal = document.getElementById('fatal');
+  if (fatal) {
+    fatal.hidden = false;
+    fatal.textContent = T.error.webgl + (err && err.message ? ' ' + err.message : '');
+  }
+  throw err;
+}
+
+const { renderer, scene, camera, rig, controls, parts, hitboxes, tray, teleportMarkers,
+        workbench, slots, monitor, flow, billboard, strip } = ctx;
+
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.setSize(window.innerWidth, window.innerHeight);
+labelRenderer.domElement.className = 'label-layer';
+labelRenderer.domElement.style.position = 'absolute';
+labelRenderer.domElement.style.top = '0';
+labelRenderer.domElement.style.left = '0';
+labelRenderer.domElement.style.pointerEvents = 'none';
+labelRenderer.domElement.style.zIndex = '2';
+document.getElementById('app').appendChild(labelRenderer.domElement);
+
+let stats = null;
+if (F.fps && window.Stats) {
+  stats = new window.Stats();
+  stats.showPanel(0);
+  stats.dom.style.position = 'fixed';
+  stats.dom.style.top = '16px';
+  stats.dom.style.right = '18px';
+  stats.dom.style.left = 'auto';
+  stats.dom.style.zIndex = '6';
+  document.body.appendChild(stats.dom);
+}
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtTime = (ms) => {
@@ -74,10 +105,10 @@ const fmtTime = (ms) => {
   return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
 };
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const P = (id) => PARTS[id][state.lang];
+const getOrder = () => (F.order7 ? ORDER : OLD_ORDER);
 
-function sfx(name) {
-  if (F.audio) playSound(name);
-}
+function sfx(name) { if (F.audio) playSound(name); }
 function vibrate(pattern = 10) {
   if (!F.feedback) return;
   try {
@@ -85,12 +116,10 @@ function vibrate(pattern = 10) {
     if (navigator.vibrate) navigator.vibrate(pattern);
   } catch (e) {}
 }
-
 function setVisible(obj, visible) {
   obj.visible = visible;
   if (obj.element) obj.element.style.display = visible ? '' : 'none';
 }
-
 function addPanel(className, x, y, z) {
   const el = document.createElement('div');
   el.className = 'world-panel ' + className;
@@ -103,9 +132,9 @@ function addPanel(className, x, y, z) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Пространственные панели (CSS2D)                                   */
+/*  Пространственные панели, подписи, слоты                           */
 /* ------------------------------------------------------------------ */
-const menu = addPanel('menu-panel', -2.55, 2.55, 0.45);
+const menu = addPanel('menu-panel', -2.68, 2.55, 0.45);
 const info = addPanel('info-panel', 2.55, 2.0, 0.55);
 const step = addPanel('step-panel', -2.55, 2.55, 0.45);
 const toast = addPanel('toast-bubble', 0, 3.2, 0.8);
@@ -114,34 +143,113 @@ const help = addPanel('help-panel', 0, 2.7, 0.8);
 const result = addPanel('result-panel', 0, 2.9, 0.8);
 const quiz = addPanel('quiz-panel', 0, 2.9, 1.0);
 
-// подпись лотка (только в режиме сборки)
 const trayLabelEl = document.createElement('div');
 trayLabelEl.className = 'tray-label';
-trayLabelEl.textContent = 'Лоток деталей';
+trayLabelEl.textContent = '';
 const trayLabel = new CSS2DObject(trayLabelEl);
 trayLabel.position.set(0, 1.08, 1.28);
 scene.add(trayLabel);
 trayLabel.visible = false;
 trayLabelEl.style.display = 'none';
 
-// подписи компонентов (включаются в версии 1.5)
 const partLabels = {};
-if (F.spatialUI) {
-  for (const [id, part] of Object.entries(parts)) {
-    if (id === 'board') continue;
+for (const [id, part] of Object.entries(parts)) {
+  const el = document.createElement('div');
+  el.className = 'part-label';
+  el.textContent = P(id).label;
+  const obj = new CSS2DObject(el);
+  obj.position.copy(part.userData.labelOffset);
+  part.add(obj);
+  partLabels[id] = obj;
+}
+
+const slotLabels = {};
+if (F.workbench) {
+  for (const id of Object.keys(slots)) {
     const el = document.createElement('div');
-    el.className = 'part-label';
-    el.textContent = PARTS[id].label;
+    el.className = 'slot-label';
+    el.textContent = P(id).label;
     const obj = new CSS2DObject(el);
-    obj.position.copy(part.userData.labelOffset);
-    part.add(obj);
-    partLabels[id] = obj;
+    obj.position.set(0, 0.06, 0);
+    slots[id].add(obj);
+    slotLabels[id] = obj;
   }
 }
 
 /* ------------------------------------------------------------------ */
-/*  Звук и всплывающие сообщения                                      */
+/*  Язык, стартовый экран                                             */
 /* ------------------------------------------------------------------ */
+function renderStartScreen() {
+  const el = document.getElementById('start-screen');
+  if (!el) return;
+  el.innerHTML = `<div class="start-card">
+    <div class="start-kicker">${esc(T.start.kicker)}</div>
+    <h1>${esc(T.start.title)}</h1>
+    <p class="start-lead">${esc(T.start.lead)}</p>
+    <div class="start-chips">${T.start.chips.map((c) => `<span>${esc(c)}</span>`).join('')}</div>
+    <button id="start-btn" type="button">${esc(T.start.button)}</button>
+    <p class="start-hint">${esc(T.start.hint)}</p>
+    <div class="start-version">${esc(fill(T.start.version, { v: VERSION.number }))}</div>
+  </div>`;
+  const btn = document.getElementById('start-btn');
+  if (btn) btn.addEventListener('click', () => startExperience());
+}
+
+function showLanguageScreen() {
+  const ls = document.getElementById('lang-screen');
+  if (ls) ls.hidden = false;
+  const ss = document.getElementById('start-screen');
+  if (ss) ss.classList.add('is-hidden');
+}
+
+function chooseLanguage(lang) {
+  if (lang !== 'ru' && lang !== 'en') return;
+  state.lang = lang;
+  T = TEXTS[lang];
+  safeSet(LANG_KEY, lang);
+  const ls = document.getElementById('lang-screen');
+  if (ls) ls.hidden = true;
+  const ss = document.getElementById('start-screen');
+  if (ss) ss.classList.remove('is-hidden');
+  applyLanguage();
+}
+
+function switchLanguage() {
+  state.lang = state.lang === 'ru' ? 'en' : 'ru';
+  T = TEXTS[state.lang];
+  safeSet(LANG_KEY, state.lang);
+  applyLanguage();
+  sfx('click');
+}
+
+function applyLanguage() {
+  document.documentElement.lang = state.lang;
+  document.title = T.meta.title;
+  const bt = document.getElementById('brand-title');
+  const bs = document.getElementById('brand-sub');
+  if (bt) bt.textContent = T.brand.title;
+  if (bs) bs.textContent = T.brand.subtitle;
+  for (const [id, obj] of Object.entries(partLabels)) obj.element.textContent = P(id).label;
+  for (const [id, obj] of Object.entries(slotLabels)) obj.element.textContent = P(id).label;
+  if (billboard) billboard.setText(T.brand.title, T.brand.subtitle);
+  if (monitor && state.powered) monitor.draw(T.power.biosLines, 'BIOS / POST');
+  if (!state.started) renderStartScreen();
+  if (state.started) {
+    renderMenu();
+    if (state.inspect && state.selectedId) renderInfo(state.selectedId, { inspectMode: true });
+    else if (info.obj.visible && state.selectedId) renderInfo(state.selectedId);
+    if (state.assembly.active) renderStepPanel();
+    if (result.obj.visible) renderResult();
+    if (state.quiz.active) renderQuiz();
+    if (state.onboarding.active) showOnboarding(state.onboarding.index);
+    if (help.obj.visible) showHelp();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Звук и тосты                                                      */
+/* ------------------------------------------------------------------ */
+let toastTimer = null;
 function showToast(text, kind = 'info', duration = 2600) {
   toast.el.textContent = text;
   toast.el.className = 'world-panel toast-bubble toast-' + kind;
@@ -151,14 +259,17 @@ function showToast(text, kind = 'info', duration = 2600) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Подсветка (emissive) и подписи                                    */
+/*  Подсветка                                                         */
 /* ------------------------------------------------------------------ */
 function refreshGlow() {
-  const neededId = state.assembly.active ? ASSEMBLY_ORDER[state.assembly.index] : null;
+  const order = getOrder();
+  const neededId = state.assembly.active ? order[state.assembly.index] : null;
+  const subsystem = state.subsystem ? SUBSYSTEMS.find((s) => s.id === state.subsystem) : null;
   for (const [id, part] of Object.entries(parts)) {
     const selected = state.selectedId === id;
     const hovered = state.hoveredId === id;
     const needed = neededId === id;
+    const inSub = subsystem && subsystem.parts.includes(id);
     part.traverse((o) => {
       if (!o.isMesh || !o.material || o.material.emissive === undefined) return;
       if (o.material.userData && o.material.userData.baseEmissiveIntensity === undefined) {
@@ -175,6 +286,9 @@ function refreshGlow() {
       } else if (hovered) {
         o.material.emissive.setHex(0x0a3f3b);
         o.material.emissiveIntensity = baseInt + 0.45;
+      } else if (inSub) {
+        o.material.emissive.setHex(subsystem.color);
+        o.material.emissiveIntensity = baseInt + 0.55;
       } else {
         o.material.emissive.setHex(base);
         o.material.emissiveIntensity = baseInt;
@@ -194,35 +308,45 @@ function refreshGlow() {
 function renderMenu() {
   const buttons = [];
   if (F.inspect) {
-    buttons.push(`<button class="btn" data-action="inspect" ${state.selectedId ? '' : 'disabled'}>Осмотреть</button>`);
+    buttons.push(`<button class="btn" data-action="inspect" ${state.selectedId ? '' : 'disabled'}>${esc(T.menu.inspect)}</button>`);
   }
-  if (F.assembly) {
-    buttons.push('<button class="btn btn-primary" data-action="assembly">Сборка по шагам</button>');
-  }
-  if (F.spatialUI) {
-    buttons.push('<button class="btn" data-action="onboarding">Обучение</button>');
-  }
-  buttons.push('<button class="btn" data-action="help">Помощь</button>');
-  buttons.push('<button class="btn" data-action="reset">Сбросить камеру</button>');
+  if (F.assembly) buttons.push(`<button class="btn btn-primary" data-action="assembly">${esc(T.menu.assembly)}</button>`);
+  if (F.spatialUI) buttons.push(`<button class="btn" data-action="onboarding">${esc(T.menu.onboarding)}</button>`);
+  buttons.push(`<button class="btn" data-action="help">${esc(T.menu.help)}</button>`);
+  buttons.push(`<button class="btn" data-action="reset">${esc(T.menu.reset)}</button>`);
 
-  let html = `<div class="panel-kicker">ПАНЕЛЬ УПРАВЛЕНИЯ</div><h2>Что исследовать?</h2>`;
+  let html = `<div class="panel-kicker">${esc(T.menu.kicker)}</div><h2>${esc(T.menu.heading)}</h2>`;
   html += `<div class="button-grid">${buttons.join('')}</div>`;
   if (F.disassembly) {
     const pct = Math.round(state.disassembly.progress * 100);
     html += `<div class="range-block">
-      <div class="range-label"><span>Разборка</span><b id="explode-value">${pct}%</b></div>
-      <input id="explode-range" type="range" min="0" max="100" step="1" value="${pct}" aria-label="Степень разборки модели">
+      <div class="range-label"><span>${esc(T.menu.disassembly)}</span><b id="explode-value">${pct}%</b></div>
+      <input id="explode-range" type="range" min="0" max="100" step="1" value="${pct}" aria-label="${esc(T.menu.disassembly)}">
       <div class="range-actions">
-        <button class="btn btn-small" data-action="explode-on">Разобрать</button>
-        <button class="btn btn-small" data-action="explode-off">Собрать</button>
+        <button class="btn btn-small" data-action="explode-on">${esc(T.menu.explodeOn)}</button>
+        <button class="btn btn-small" data-action="explode-off">${esc(T.menu.explodeOff)}</button>
       </div>
     </div>`;
   }
-  if (F.xr) {
-    const xrText = state.xrAvailable === null ? 'проверяется…' : (state.xrAvailable ? 'доступен' : 'недоступен в этом браузере');
-    html += `<div class="menu-status">WebXR: ${xrText}</div>`;
+  if (F.flow) {
+    html += `<div class="flow-row">
+      <button class="btn btn-small ${state.airflow ? 'btn-on' : ''}" data-action="airflow">${esc(T.menu.airflow)}: ${esc(state.airflow ? T.flow.on : T.flow.off)}</button>
+      <button class="btn btn-small ${state.dataflow ? 'btn-on' : ''}" data-action="dataflow">${esc(T.menu.dataflow)}: ${esc(state.dataflow ? T.flow.on : T.flow.off)}</button>
+    </div>`;
   }
-  html += `<div class="menu-foot">Версия ${VERSION.number}</div>`;
+  if (F.subsystems) {
+    html += `<div class="menu-section-title">${esc(T.menu.subsystems)}</div><div class="subsystem-grid">`;
+    for (const s of SUBSYSTEMS) {
+      html += `<button class="btn btn-small ${state.subsystem === s.id ? 'btn-on' : ''}" data-action="subsystem" data-id="${s.id}">${esc(T.subsystem[s.id])}</button>`;
+    }
+    html += `</div>`;
+  }
+  html += `<div class="button-row"><button class="btn btn-small" data-action="lang">${esc(T.menu.switchLang)}</button></div>`;
+  if (F.xr) {
+    const xrText = state.xrAvailable === null ? T.menu.xrChecking : (state.xrAvailable ? T.menu.xrAvailable : T.menu.xrUnavailable);
+    html += `<div class="menu-status">${esc(xrText)}</div>`;
+  }
+  html += `<div class="menu-foot">${esc(fill(T.menu.version, { v: VERSION.number }))}</div>`;
   menu.el.innerHTML = html;
 }
 
@@ -238,18 +362,16 @@ function updateExplodeUI() {
 /*  Информационная карточка                                           */
 /* ------------------------------------------------------------------ */
 function renderInfo(id, opts = {}) {
-  const d = PARTS[id];
+  const d = P(id);
   if (!d) return;
   const facts = d.facts.map((f) => `<li>${esc(f)}</li>`).join('');
   let actions = '';
   if (opts.inspectMode) {
-    actions = `<div class="info-note">Зажмите и потяните деталь, чтобы вращать её.</div>
-      <div class="button-row"><button class="btn btn-primary" data-action="end-inspect">Назад</button></div>`;
+    actions = `<div class="info-note">${esc(T.info.inspectHint)}</div>
+      <div class="button-row"><button class="btn btn-primary" data-action="end-inspect">${esc(T.info.back)}</button></div>`;
   } else {
-    if (F.inspect) {
-      actions += `<div class="button-row"><button class="btn btn-primary" data-action="inspect">Осмотреть</button></div>`;
-    }
-    actions += `<div class="button-row"><button class="btn btn-small" data-action="close-info">Закрыть</button></div>`;
+    if (F.inspect) actions += `<div class="button-row"><button class="btn btn-primary" data-action="inspect">${esc(T.info.inspect)}</button></div>`;
+    actions += `<div class="button-row"><button class="btn btn-small" data-action="close-info">${esc(T.info.close)}</button></div>`;
   }
   info.el.innerHTML = `
     <div class="panel-kicker">${esc(d.tag)}</div>
@@ -265,6 +387,7 @@ function selectPart(id) {
   if (state.inspect) return;
   state.selectedId = id;
   renderInfo(id);
+  focusCameraOn(id);
   refreshGlow();
   renderMenu();
   sfx('select');
@@ -280,7 +403,24 @@ function clearSelection() {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Осмотр: перенос детали к камере, вращение перетаскиванием          */
+/*  Фокус камеры (v2.0+)                                              */
+/* ------------------------------------------------------------------ */
+let focusAnim = null;
+function focusCameraOn(id) {
+  if (!F.cameraFocus || !parts[id]) return;
+  const box = new THREE.Box3().setFromObject(parts[id]);
+  if (box.isEmpty()) return;
+  focusAnim = { from: controls.target.clone(), to: box.getCenter(new THREE.Vector3()), start: performance.now(), duration: 500 };
+}
+function resetView() {
+  focusAnim = null;
+  if (state.inspect) endInspect();
+  controls.reset();
+  controls.update();
+}
+
+/* ------------------------------------------------------------------ */
+/*  Осмотр                                                            */
 /* ------------------------------------------------------------------ */
 function startInspect(id) {
   if (!F.inspect || !id || !parts[id] || state.inspect || state.assembly.active) return;
@@ -292,6 +432,7 @@ function startInspect(id) {
   const spot = controls.target.clone().addScaledVector(viewDir, dist * 0.48);
   const saved = { parent: part.parent, position: part.position.clone(), quaternion: part.quaternion.clone() };
   state.inspect = { id, saved, savedTarget };
+  focusAnim = null;
   scene.attach(part);
   part.position.copy(spot);
   controls.target.copy(spot);
@@ -324,19 +465,57 @@ function endInspect() {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Разборка                                                           */
+/*  Разборка (Workbench v2.1+; v2.0 — старое смещение)                */
 /* ------------------------------------------------------------------ */
+function applyWorkbench(progress) {
+  for (const id of REMOVABLE) {
+    const part = parts[id];
+    if (!part || !part.userData.table) continue;
+    const a = part.userData.assembled;
+    const b = part.userData.table;
+    const t = clamp01(progress);
+    part.position.lerpVectors(a.position, b.position, t);
+    part.position.y += Math.sin(Math.PI * t) * 0.22;
+    part.quaternion.slerpQuaternions(a.quaternion, b.quaternion, t);
+  }
+}
+
 function setExplode(v, opts = {}) {
   if (state.inspect || state.assembly.active) return;
   state.disassembly.progress = clamp01(v);
   state.disassembly.active = state.disassembly.progress > 0.001;
-  for (const [id, part] of Object.entries(parts)) {
-    const a = part.userData.assembled;
-    part.position.copy(a.position).addScaledVector(part.userData.explodeOffset, state.disassembly.progress);
-    part.quaternion.copy(a.quaternion);
+  if (F.workbench) {
+    applyWorkbench(state.disassembly.progress);
+    for (const id of REMOVABLE) if (parts[id]) parts[id].userData.onTable = state.disassembly.progress > 0.5;
+  } else {
+    for (const [id, part] of Object.entries(parts)) {
+      const a = part.userData.assembled;
+      part.position.copy(a.position).addScaledVector(part.userData.explodeOffset, state.disassembly.progress);
+      part.quaternion.copy(a.quaternion);
+    }
   }
   updateExplodeUI();
   if (!opts.silent) sfx('click');
+}
+
+function animateDisassembly(target) {
+  if (!F.workbench) { setExplode(target); return; }
+  if (state.inspect || state.assembly.active) return;
+  state.workbenchAnim = { from: state.disassembly.progress, to: target, start: performance.now(), duration: 800 };
+  sfx('click');
+}
+
+function updateWorkbenchAnim(now) {
+  const a = state.workbenchAnim;
+  if (!a) return;
+  const t = clamp01((now - a.start) / a.duration);
+  const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  const v = a.from + (a.to - a.from) * e;
+  setExplode(v, { silent: true });
+  if (t >= 1) {
+    state.workbenchAnim = null;
+    if (a.to === 0) sfx('drop'); else sfx('grab');
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -347,34 +526,32 @@ function setPartAssembled(id) {
   const a = part.userData.assembled;
   part.position.copy(a.position);
   part.quaternion.copy(a.quaternion);
+  part.userData.onTable = false;
 }
 
-function setPartToTray(id) {
+function setPartToDisplay(id, onTable = true) {
   const part = parts[id];
-  const t = part.userData.tray;
-  if (!t) return;
-  part.position.copy(t.position);
-  part.quaternion.copy(t.quaternion);
+  if (!part) return;
+  const d = F.workbench ? part.userData.table : part.userData.tray;
+  if (!d) return;
+  part.position.copy(d.position);
+  part.quaternion.copy(d.quaternion);
+  part.userData.onTable = onTable;
 }
 
 function tweenPart(id, toPos, toQuat, duration = 420, onDone = null) {
   const part = parts[id];
-  const a = {
-    part,
-    fromPos: part.position.clone(),
-    toPos: toPos.clone(),
-    fromQuat: part.quaternion.clone(),
-    toQuat: toQuat.clone(),
-    start: performance.now(),
-    duration,
-    onDone
-  };
-  animations.push(a);
+  animations.push({
+    part, fromPos: part.position.clone(), toPos: toPos.clone(),
+    fromQuat: part.quaternion.clone(), toQuat: toQuat.clone(),
+    start: performance.now(), duration, onDone
+  });
 }
 
 function installAssemblyPart(id, instant = false, onDone = null) {
   const part = parts[id];
   const a = part.userData.assembled;
+  part.userData.onTable = false;
   if (instant) {
     part.position.copy(a.position);
     part.quaternion.copy(a.quaternion);
@@ -390,19 +567,28 @@ function startAssembly() {
   state.onboarding.active = false;
   state.selectedId = null;
   state.hoveredId = null;
-  state.assembly = {
-    active: true, index: 0, mistakes: 0, hints: 0,
-    startedAt: performance.now(), completed: false, completing: false
-  };
+  state.assembly = { active: true, index: 0, mistakes: 0, hints: 0, startedAt: performance.now(), completed: false, completing: false };
   state.lastResult = null;
-  if (state.disassembly.progress > 0) {
-    state.disassembly.progress = 0;
+  state.powered = false;
+  setPoweredVisuals(false);
+  if (monitor) monitor.draw([], 'BIOS / POST');
+  state.workbenchAnim = null;
+  state.subsystem = null;
+  if (F.workbench) state.disassembly.progress = 0;
+  const order = getOrder();
+  for (const id of order) setPartToDisplay(id, true);
+  if (F.workbench) {
     state.disassembly.active = false;
+    workbench.visible = true;
+  } else {
+    tray.visible = true;
   }
-  for (const id of ASSEMBLY_ORDER) setPartToTray(id);
-  tray.visible = true;
-  trayLabel.visible = true;
-  trayLabelEl.style.display = '';
+  for (const id of REMOVABLE) {
+    if (!order.includes(id)) {
+      if (parts[id]) setPartAssembled(id);
+    }
+  }
+  if (trayLabel) { trayLabel.visible = false; trayLabelEl.style.display = 'none'; }
   setVisible(menu.obj, false);
   setVisible(info.obj, false);
   setVisible(result.obj, false);
@@ -424,27 +610,29 @@ function updateStepTime() {
 
 function renderStepPanel() {
   if (!state.assembly.active) return;
-  const id = ASSEMBLY_ORDER[state.assembly.index];
+  const order = getOrder();
+  const id = order[state.assembly.index];
   if (!id) return;
-  const d = PARTS[id];
+  const d = P(id);
   step.el.innerHTML = `
-    <div class="panel-kicker">СБОРКА · ШАГ ${state.assembly.index + 1} ИЗ ${ASSEMBLY_ORDER.length}</div>
+    <div class="panel-kicker">${esc(fill(T.step.kicker, { i: state.assembly.index + 1, n: order.length }))}</div>
     <h2>${esc(d.title)}</h2>
     <p>${esc(d.hint)}</p>
     <div class="step-stats">
-      <span>Время <b id="asm-time">${fmtTime(performance.now() - state.assembly.startedAt)}</b></span>
-      <span>Ошибки <b>${state.assembly.mistakes}</b></span>
-      <span>Подсказки <b>${state.assembly.hints}</b></span>
+      <span>${esc(T.step.time)} <b id="asm-time">${fmtTime(performance.now() - state.assembly.startedAt)}</b></span>
+      <span>${esc(T.step.errors)} <b>${state.assembly.mistakes}</b></span>
+      <span>${esc(T.step.hints)} <b>${state.assembly.hints}</b></span>
     </div>
     <div class="button-row">
-      <button class="btn btn-small" data-action="hint">Подсказка</button>
-      <button class="btn btn-small" data-action="cancel-assembly">Выйти</button>
+      <button class="btn btn-small" data-action="hint">${esc(T.step.hintBtn)}</button>
+      <button class="btn btn-small" data-action="cancel-assembly">${esc(T.step.exit)}</button>
     </div>`;
 }
 
 function onAssemblyPartClick(id) {
   if (!state.assembly.active || state.assembly.completing) return;
-  const needed = ASSEMBLY_ORDER[state.assembly.index];
+  const order = getOrder();
+  const needed = order[state.assembly.index];
   if (!needed) return;
   if (id === needed) {
     state.assembly.completing = true;
@@ -452,12 +640,12 @@ function onAssemblyPartClick(id) {
       if (!state.assembly.active) return;
       state.assembly.completing = false;
       state.assembly.index++;
-      if (state.assembly.index >= ASSEMBLY_ORDER.length) {
+      if (state.assembly.index >= order.length) {
         finishAssembly();
       } else {
         sfx('success');
         vibrate(15);
-        showToast('Верно! ' + PARTS[id].title + ' установлен.', 'success');
+        showToast(fill(T.toast.installed, { name: P(id).title }), 'success');
         renderStepPanel();
         refreshGlow();
       }
@@ -466,7 +654,7 @@ function onAssemblyPartClick(id) {
     state.assembly.mistakes++;
     sfx('error');
     vibrate(30);
-    showToast('Это ' + PARTS[id].title + '. Сейчас нужен: ' + PARTS[needed].title + '.', 'error');
+    showToast(fill(T.toast.wrong, { name: P(id).title, need: P(needed).title }), 'error');
     renderStepPanel();
   }
 }
@@ -491,7 +679,7 @@ function finishAssembly() {
     try {
       if (!state.bestTime || timeMs < state.bestTime) {
         state.bestTime = timeMs;
-        localStorage.setItem('vpk_best_time', String(Math.round(timeMs)));
+        safeSet('vpk_best_time', String(Math.round(timeMs)));
       }
     } catch (e) {}
   }
@@ -500,21 +688,26 @@ function finishAssembly() {
 function renderResult() {
   const r = state.lastResult;
   if (!r) return;
-  let html = `<div class="panel-kicker">СБОРКА ЗАВЕРШЕНА</div>
-    <h2>Отлично! Системный блок собран.</h2>
+  let html = `<div class="panel-kicker">${esc(T.result.kicker)}</div>
+    <h2>${esc(T.result.heading)}</h2>
     <div class="result-stats">
-      <div><span>Время</span><b>${fmtTime(r.timeMs)}</b></div>
-      <div><span>Ошибки</span><b>${r.mistakes}</b></div>
-      <div><span>Подсказки</span><b>${r.hints}</b></div>
-      <div><span>Оценка</span><b>${r.score}</b></div>
+      <div><span>${esc(T.result.time)}</span><b>${fmtTime(r.timeMs)}</b></div>
+      <div><span>${esc(T.result.errors)}</span><b>${r.mistakes}</b></div>
+      <div><span>${esc(T.result.hints)}</span><b>${r.hints}</b></div>
+      <div><span>${esc(T.result.score)}</span><b>${r.score}</b></div>
     </div>`;
-  if (F.persistence && state.bestTime) {
-    html += `<div class="result-best">Лучшее время: ${fmtTime(state.bestTime)}</div>`;
+  if (F.persistence && state.bestTime) html += `<div class="result-best">${esc(fill(T.result.best, { time: fmtTime(state.bestTime) }))}</div>`;
+  if (F.powerOn) {
+    if (state.powered) html += `<div class="result-power-on">${esc(T.power.ok)}</div>`;
+    else {
+      html += `<div class="result-hint">${esc(T.result.powerHint)}</div>`;
+      html += `<button class="btn btn-primary" data-action="power">${esc(T.result.power)}</button>`;
+    }
   }
-  if (F.quiz) html += `<button class="btn btn-primary" data-action="start-quiz">Мини-тест</button>`;
+  if (F.quiz) html += `<button class="btn btn-primary" data-action="start-quiz">${esc(T.result.quiz)}</button>`;
   html += `<div class="button-row">
-    <button class="btn" data-action="repeat-assembly">Повторить</button>
-    <button class="btn btn-small" data-action="free-mode">Свободный осмотр</button>
+    <button class="btn" data-action="repeat-assembly">${esc(T.result.repeat)}</button>
+    <button class="btn btn-small" data-action="free-mode">${esc(T.result.free)}</button>
   </div>`;
   result.el.innerHTML = html;
 }
@@ -525,11 +718,15 @@ function exitAssembly() {
   state.assembly.active = false;
   state.assembly.completed = false;
   state.assembly.completing = false;
-  for (const id of ASSEMBLY_ORDER) setPartAssembled(id);
+  state.workbenchAnim = null;
+  state.powered = false;
+  setPoweredVisuals(false);
+  for (const id of REMOVABLE) if (parts[id]) setPartAssembled(id);
   tray.visible = false;
-  trayLabel.visible = false;
-  trayLabelEl.style.display = 'none';
+  if (trayLabel) { trayLabel.visible = false; trayLabelEl.style.display = 'none'; }
   animations.length = 0;
+  state.disassembly.progress = 0;
+  state.disassembly.active = false;
   setVisible(step.obj, false);
   setVisible(result.obj, false);
   setVisible(quiz.obj, false);
@@ -541,77 +738,107 @@ function exitAssembly() {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Мини-тест                                                          */
+/*  Викторина «найди деталь»                                          */
 /* ------------------------------------------------------------------ */
 function showQuiz() {
   if (!F.quiz) return;
   state.quiz = { active: true, index: 0, correct: 0, finished: false };
   setVisible(result.obj, false);
   setVisible(quiz.obj, true);
+  if (F.workbench) setExplode(1, { silent: true });
+  else {
+    for (const id of QUIZ_TARGETS) setPartToDisplay(id, true);
+    tray.visible = true;
+  }
   renderQuiz();
 }
 
 function renderQuiz() {
-  const q = QUIZ[state.quiz.index];
-  if (!q) {
+  const total = QUIZ_TARGETS.length;
+  if (state.quiz.index >= total) {
     state.quiz.finished = true;
+    const perfect = state.quiz.correct === total;
+    quiz.el.innerHTML = `<div class="panel-kicker">${esc(T.quiz.finishedKicker)}</div>
+      <h2>${esc(fill(T.quiz.finishedTitle, { score: state.quiz.correct, total }))}</h2>
+      <p>${esc(fill(T.quiz.finishedText, { score: state.quiz.correct, tail: perfect ? T.quiz.tailGreat : T.quiz.tailGood }))}</p>
+      <div class="button-row">
+        <button class="btn btn-primary" data-action="quiz-again">${esc(T.quiz.again)}</button>
+        <button class="btn" data-action="quiz-close">${esc(T.quiz.close)}</button>
+      </div>`;
     if (F.persistence) {
       try {
         if (!state.bestQuiz || state.quiz.correct > state.bestQuiz) {
           state.bestQuiz = state.quiz.correct;
-          localStorage.setItem('vpk_quiz_best', String(state.quiz.correct));
+          safeSet('vpk_quiz_best', String(state.quiz.correct));
         }
       } catch (e) {}
     }
-    quiz.el.innerHTML = `<div class="panel-kicker">МИНИ-ТЕСТ ЗАВЕРШЁН</div>
-      <h2>${state.quiz.correct} из ${QUIZ.length}</h2>
-      <p>Правильных ответов: ${state.quiz.correct}. ${state.quiz.correct === QUIZ.length ? 'Отлично!' : 'Можно повторить и улучшить результат.'}</p>
-      <div class="button-row">
-        <button class="btn btn-primary" data-action="quiz-again">Пройти ещё раз</button>
-        <button class="btn" data-action="quiz-close">Закрыть</button>
-      </div>`;
     return;
   }
-  const buttons = q.options.map((opt, i) => `<button class="btn quiz-option" data-action="quiz-answer" data-index="${i}">${esc(opt)}</button>`).join('');
-  quiz.el.innerHTML = `<div class="panel-kicker">МИНИ-ТЕСТ · ВОПРОС ${state.quiz.index + 1} ИЗ ${QUIZ.length}</div>
-    <h2>${esc(q.q)}</h2>
-    <div class="quiz-options">${buttons}</div>
-    <div class="quiz-progress">Правильно: ${state.quiz.correct}</div>`;
+  const target = QUIZ_TARGETS[state.quiz.index];
+  quiz.el.innerHTML = `<div class="panel-kicker">${esc(fill(T.quiz.kicker, { i: state.quiz.index + 1, n: total }))}</div>
+    <h2>${esc(fill(T.quiz.prompt, { name: P(target).title }))}</h2>
+    <p>${esc(T.quiz.hint)}</p>
+    <div class="quiz-progress">${esc(fill(T.quiz.correct, { score: state.quiz.correct }))}</div>`;
 }
 
-function answerQuiz(i) {
-  if (!state.quiz.active) return;
-  const q = QUIZ[state.quiz.index];
-  if (!q) return;
-  const ok = i === q.answer;
-  if (ok) state.quiz.correct++;
-  sfx(ok ? 'success' : 'error');
-  vibrate(ok ? 10 : 25);
-  state.quiz.index++;
-  renderQuiz();
+function answerQuizPart(id) {
+  if (!state.quiz.active || state.quiz.index >= QUIZ_TARGETS.length) return;
+  const target = QUIZ_TARGETS[state.quiz.index];
+  if (id === target) {
+    state.quiz.correct++;
+    sfx('success');
+    vibrate(10);
+    showToast(T.toast.quizCorrect, 'success');
+    state.quiz.index++;
+    renderQuiz();
+  } else {
+    sfx('error');
+    vibrate(20);
+    showToast(fill(T.toast.quizWrong, { name: P(id).title, need: P(target).title }), 'error');
+  }
 }
 
 function closeQuiz() {
   state.quiz.active = false;
   setVisible(quiz.obj, false);
+  if (F.workbench) setExplode(0, { silent: true });
+  else {
+    for (const id of QUIZ_TARGETS) setPartAssembled(id);
+    tray.visible = false;
+  }
+  state.selectedId = null;
   setVisible(result.obj, true);
+  renderResult();
+}
+
+/* ------------------------------------------------------------------ */
+/*  Power-on / POST (v2.4+)                                           */
+/* ------------------------------------------------------------------ */
+function setPoweredVisuals(on) {
+  if (strip && strip.material) {
+    strip.material.color.setHex(on ? 0x4ade80 : 0x2dd4bf);
+    if (strip.material.emissive) {
+      strip.material.emissive.setHex(on ? 0x1a7f37 : 0x0f7a70);
+      strip.material.emissiveIntensity = on ? 2.2 : 1.3;
+    }
+  }
+}
+
+function powerOn() {
+  if (!F.powerOn || !state.assembly.completed || state.powered) return;
+  state.powered = true;
+  setPoweredVisuals(true);
+  if (monitor) monitor.draw(T.power.biosLines, 'BIOS / POST');
+  sfx('post');
+  vibrate([20, 30, 20]);
+  renderResult();
 }
 
 /* ------------------------------------------------------------------ */
 /*  Обучение и справка                                                */
 /* ------------------------------------------------------------------ */
-function onboardingSteps() {
-  const steps = [
-    { title: 'Добро пожаловать', text: 'Это интерактивная 3D-модель системного блока. Внутри — материнская плата, процессор, память, накопитель, видеокарта и кулер.' },
-    { title: 'Вращайте и приближайте', text: 'Зажмите левую кнопку мыши и потяните, чтобы повернуть камеру. Колесо мыши — масштаб. На сенсорном экране: один палец — вращение, два пальца — масштаб.' },
-    { title: 'Выбирайте компоненты', text: 'Нажмите на деталь — появится карточка с описанием. Кнопка «Осмотреть» перенесёт деталь к камере; вращайте её перетаскиванием.' },
-    { title: 'Разбирайте и собирайте', text: 'Ползунок «Разборка» разносит компоненты в стороны. Режим «Сборка по шагам» предлагает установить пять деталей по порядку.' }
-  ];
-  if (!F.assembly) {
-    steps[3].text = 'Ползунок «Разборка» разносит компоненты в стороны. Кнопка «Собрать» возвращает их на место.';
-  }
-  return steps;
-}
+function onboardingSteps() { return T.onboarding.steps; }
 
 function showOnboarding(index = 0) {
   if (!F.spatialUI) return;
@@ -622,13 +849,13 @@ function showOnboarding(index = 0) {
   const steps = onboardingSteps();
   const s = steps[index];
   onboarding.el.innerHTML = `
-    <div class="panel-kicker">ОБУЧЕНИЕ · ${index + 1} ИЗ ${steps.length}</div>
+    <div class="panel-kicker">${esc(fill(T.onboarding.kicker, { i: index + 1, n: steps.length }))}</div>
     <h2>${esc(s.title)}</h2>
     <p>${esc(s.text)}</p>
     <div class="onboarding-dots">${steps.map((_, i) => `<span class="${i === index ? 'on' : ''}"></span>`).join('')}</div>
     <div class="button-row">
-      <button class="btn btn-primary" data-action="onboarding-next">${index + 1 === steps.length ? 'Начать' : 'Далее'}</button>
-      <button class="btn btn-small" data-action="onboarding-skip">Пропустить</button>
+      <button class="btn btn-primary" data-action="onboarding-next">${esc(index + 1 === steps.length ? T.onboarding.start : T.onboarding.next)}</button>
+      <button class="btn btn-small" data-action="onboarding-skip">${esc(T.onboarding.skip)}</button>
     </div>`;
   setVisible(onboarding.obj, true);
 }
@@ -636,30 +863,22 @@ function showOnboarding(index = 0) {
 function endOnboarding() {
   state.onboarding.active = false;
   setVisible(onboarding.obj, false);
+  safeSet('vpk2_onboarding_seen', '1');
   if (state.started) {
     setVisible(menu.obj, true);
     renderMenu();
   }
-  try { localStorage.setItem('vpk_onboarding_seen', '1'); } catch (e) {}
 }
 
 function showHelp() {
-  const lines = [
-    '<li><b>Камера:</b> зажать левую кнопку мыши (или один палец) и потянуть; колесо мыши (или два пальца) — масштаб.</li>',
-    '<li><b>Выбор:</b> нажать на деталь; в карточке — описание и кнопка «Осмотреть».</li>',
-    '<li><b>Осмотр:</b> зажать и потянуть деталь, чтобы вращать; «Назад» возвращает её на место.</li>',
-    '<li><b>Разборка:</b> ползунок «Разборка» или кнопки «Разобрать» / «Собрать».</li>'
-  ];
-  if (F.assembly) lines.push('<li><b>Сборка:</b> нажмите «Сборка по шагам» и выбирайте нужную деталь в лотке. Ошибки и подсказки учитываются.</li>');
-  if (F.xr) lines.push('<li><b>WebXR:</b> кнопка «Войти в VR» появляется, если браузер и устройство поддерживают immersive-vr. В шлеме доступны выбор лучом и телепорт по кольцам на полу.</li>');
-  lines.push('<li><b>Клавиши:</b> Esc — назад/закрыть, R — сбросить камеру, H — справка.</li>');
-  help.el.innerHTML = `<div class="panel-kicker">СПРАВКА</div><h2>Как управлять</h2><ul class="facts">${lines.join('')}</ul>
-    <div class="button-row"><button class="btn btn-primary" data-action="close-help">Понятно</button></div>`;
+  help.el.innerHTML = `<div class="panel-kicker">${esc(T.help.kicker)}</div><h2>${esc(T.help.heading)}</h2>
+    <ul class="facts">${T.help.lines.map((l) => `<li>${l}</li>`).join('')}</ul>
+    <div class="button-row"><button class="btn btn-primary" data-action="close-help">${esc(T.help.close)}</button></div>`;
   setVisible(help.obj, true);
 }
 
 /* ------------------------------------------------------------------ */
-/*  Запуск, переключение режимов                                      */
+/*  Запуск                                                            */
 /* ------------------------------------------------------------------ */
 function startExperience(opts = {}) {
   if (state.started) return;
@@ -671,15 +890,9 @@ function startExperience(opts = {}) {
   sfx('start');
   if (F.spatialUI && !opts.skipOnboarding) {
     let seen = false;
-    try { seen = localStorage.getItem('vpk_onboarding_seen') === '1'; } catch (e) {}
+    try { seen = localStorage.getItem('vpk2_onboarding_seen') === '1'; } catch (e) {}
     if (!seen) showOnboarding(0);
   }
-}
-
-function resetView() {
-  if (state.inspect) endInspect();
-  controls.reset();
-  controls.update();
 }
 
 function closeAllOverlays() {
@@ -690,11 +903,14 @@ function closeAllOverlays() {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Ввод: указатель, клик, перетаскивание                             */
+/*  Ввод: указатель, выбор, grab & drop                               */
 /* ------------------------------------------------------------------ */
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 let downInfo = null;
+let inspectDrag = null;
+let animations = [];
+let asmTimer = null;
 
 function updatePointer(e) {
   const rect = canvas.getBoundingClientRect();
@@ -702,7 +918,6 @@ function updatePointer(e) {
   pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
 }
-
 function pickPartId() {
   const hits = raycaster.intersectObjects(hitboxes, false);
   for (const hit of hits) {
@@ -710,6 +925,68 @@ function pickPartId() {
     if (id && parts[id]) return id;
   }
   return null;
+}
+
+function startGrab(e, id) {
+  const part = parts[id];
+  const planeDir = camera.getWorldDirection(new THREE.Vector3());
+  let planePoint = part.getWorldPosition(new THREE.Vector3());
+  if (state.assembly.active) {
+    planePoint = part.parent.localToWorld(part.userData.assembled.position.clone());
+  }
+  state.grab = {
+    id, active: false, startX: e.clientX, startY: e.clientY, startTime: performance.now(),
+    plane: new THREE.Plane().setFromNormalAndCoplanarPoint(planeDir, planePoint)
+  };
+  controls.enabled = false;
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+}
+
+function resetPartToDisplay(id) {
+  const part = parts[id];
+  if (!part) return;
+  const d = F.workbench ? part.userData.table : part.userData.tray;
+  if (d) {
+    part.position.copy(d.position);
+    part.quaternion.copy(d.quaternion);
+    part.userData.onTable = true;
+  } else {
+    setPartAssembled(id);
+  }
+}
+
+function finishGrab(g) {
+  const part = parts[g.id];
+  if (!part) return;
+  if (state.assembly.active) {
+    const order = getOrder();
+    const needed = order[state.assembly.index];
+    if (g.id === needed) {
+      const dist = part.position.distanceTo(part.userData.assembled.position);
+      if (dist < 0.55) {
+        state.assembly.completing = true;
+        installAssemblyPart(g.id, false, () => {
+          if (!state.assembly.active) return;
+          state.assembly.completing = false;
+          state.assembly.index++;
+          if (state.assembly.index >= order.length) finishAssembly();
+          else {
+            sfx('success'); vibrate(15);
+            showToast(fill(T.toast.installed, { name: P(g.id).title }), 'success');
+            renderStepPanel(); refreshGlow();
+          }
+        });
+        return;
+      }
+      resetPartToDisplay(g.id);
+      showToast(T.toast.droppedCloser || T.toast.droppedWrong, 'error');
+      return;
+    }
+    resetPartToDisplay(g.id);
+    onAssemblyPartClick(g.id);
+    return;
+  }
+  resetPartToDisplay(g.id);
 }
 
 function onPointerMove(e) {
@@ -729,6 +1006,25 @@ function onPointerMove(e) {
     }
     return;
   }
+  if (state.grab) {
+    const g = state.grab;
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+    if (!g.active && dx * dx + dy * dy > 16) {
+      g.active = true;
+      sfx('grab');
+      showToast(T.toast.grabbed, 'info', 1800);
+    }
+    if (g.active) {
+      updatePointer(e);
+      const hit = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(g.plane, hit)) {
+        const part = parts[g.id];
+        part.position.copy(part.parent.worldToLocal(hit.clone()));
+      }
+      return;
+    }
+  }
   if (!F.selection || !state.started || state.quiz.active) return;
   updatePointer(e);
   const id = pickPartId();
@@ -746,6 +1042,16 @@ function onPointerDown(e) {
     inspectDrag = { x: e.clientX, y: e.clientY };
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     e.preventDefault();
+    return;
+  }
+  if (state.quiz.active) return;
+  if (F.grabDrop && !state.assembly.completing) {
+    updatePointer(e);
+    const id = pickPartId();
+    if (id && parts[id] && parts[id].userData.onTable) {
+      startGrab(e, id);
+      e.preventDefault();
+    }
   }
 }
 
@@ -754,6 +1060,15 @@ function onPointerUp(e) {
     inspectDrag = null;
     downInfo = null;
     try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+    return;
+  }
+  if (state.grab) {
+    const g = state.grab;
+    state.grab = null;
+    controls.enabled = true;
+    try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+    if (g.active) finishGrab(g);
+    else { downInfo = null; handleCanvasClick(e); }
     return;
   }
   if (!downInfo) return;
@@ -765,23 +1080,24 @@ function onPointerUp(e) {
 }
 
 function handleCanvasClick(e) {
-  if (!state.started || state.quiz.active) return;
+  if (!state.started) return;
   if (state.onboarding.active) return;
   updatePointer(e);
   const id = pickPartId();
+  if (state.quiz.active) {
+    if (id) answerQuizPart(id);
+    return;
+  }
   if (!id) {
     if (F.selection && !state.assembly.active) clearSelection();
     return;
   }
-  if (state.assembly.active) {
-    onAssemblyPartClick(id);
-    return;
-  }
+  if (state.assembly.active) { onAssemblyPartClick(id); return; }
   if (F.selection) selectPart(id);
 }
 
 function onPointerLeave() {
-  if (state.inspect) return;
+  if (state.inspect || state.grab) return;
   if (state.hoveredId !== null) {
     state.hoveredId = null;
     canvas.style.cursor = 'grab';
@@ -790,13 +1106,13 @@ function onPointerLeave() {
 }
 
 canvas.addEventListener('pointermove', onPointerMove);
-canvas.addEventListener('pointerdown', onPointerDown);
+canvas.addEventListener('pointerdown', onPointerDown, true);
 canvas.addEventListener('pointerup', onPointerUp);
-canvas.addEventListener('pointercancel', () => { downInfo = null; inspectDrag = null; });
+canvas.addEventListener('pointercancel', () => { downInfo = null; inspectDrag = null; state.grab = null; controls.enabled = true; });
 canvas.addEventListener('pointerleave', onPointerLeave);
 
 /* ------------------------------------------------------------------ */
-/*  Кнопки в панелях                                                   */
+/*  Кнопки панелей                                                    */
 /* ------------------------------------------------------------------ */
 menu.el.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-action]');
@@ -807,12 +1123,20 @@ menu.el.addEventListener('click', (e) => {
   else if (action === 'onboarding') showOnboarding(0);
   else if (action === 'help') showHelp();
   else if (action === 'reset') resetView();
-  else if (action === 'explode-on') setExplode(1);
-  else if (action === 'explode-off') setExplode(0);
+  else if (action === 'explode-on') animateDisassembly(1);
+  else if (action === 'explode-off') animateDisassembly(0);
+  else if (action === 'lang') switchLanguage();
+  else if (action === 'airflow') { state.airflow = !state.airflow; if (flow) flow.airflowGroup.visible = state.airflow; renderMenu(); }
+  else if (action === 'dataflow') { state.dataflow = !state.dataflow; if (flow) flow.dataflowGroup.visible = state.dataflow; renderMenu(); }
+  else if (action === 'subsystem') {
+    state.subsystem = state.subsystem === btn.dataset.id ? null : btn.dataset.id;
+    refreshGlow(); renderMenu();
+  }
   sfx('click');
 });
 menu.el.addEventListener('input', (e) => {
   if (e.target && e.target.id === 'explode-range') {
+    state.workbenchAnim = null;
     const v = Number(e.target.value) / 100;
     setExplode(v, { silent: true });
     const label = $('#explode-value', menu.el);
@@ -836,15 +1160,13 @@ step.el.addEventListener('click', (e) => {
   const action = btn.dataset.action;
   if (action === 'hint' && state.assembly.active) {
     state.assembly.hints++;
-    const id = ASSEMBLY_ORDER[state.assembly.index];
+    const id = getOrder()[state.assembly.index];
     if (id) {
-      showToast('Подсказка: ' + PARTS[id].hint, 'info', 3200);
+      showToast(fill(T.toast.hint, { text: P(id).hint }), 'info', 3200);
       refreshGlow();
       renderStepPanel();
     }
-  } else if (action === 'cancel-assembly') {
-    exitAssembly();
-  }
+  } else if (action === 'cancel-assembly') exitAssembly();
   sfx('click');
 });
 
@@ -855,6 +1177,7 @@ result.el.addEventListener('click', (e) => {
   if (action === 'repeat-assembly') startAssembly();
   else if (action === 'free-mode') exitAssembly();
   else if (action === 'start-quiz') showQuiz();
+  else if (action === 'power') powerOn();
   sfx('click');
 });
 
@@ -862,8 +1185,7 @@ quiz.el.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-action]');
   if (!btn) return;
   const action = btn.dataset.action;
-  if (action === 'quiz-answer') answerQuiz(Number(btn.dataset.index));
-  else if (action === 'quiz-again') { state.quiz = { active: true, index: 0, correct: 0, finished: false }; renderQuiz(); }
+  if (action === 'quiz-again') { state.quiz = { active: true, index: 0, correct: 0, finished: false }; renderQuiz(); }
   else if (action === 'quiz-close') closeQuiz();
 });
 
@@ -875,9 +1197,7 @@ onboarding.el.addEventListener('click', (e) => {
     const steps = onboardingSteps();
     if (state.onboarding.index + 1 >= steps.length) endOnboarding();
     else showOnboarding(state.onboarding.index + 1);
-  } else if (action === 'onboarding-skip') {
-    endOnboarding();
-  }
+  } else if (action === 'onboarding-skip') endOnboarding();
   sfx('click');
 });
 
@@ -888,9 +1208,6 @@ help.el.addEventListener('click', (e) => {
   }
 });
 
-/* ------------------------------------------------------------------ */
-/*  Клавиатура                                                        */
-/* ------------------------------------------------------------------ */
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (state.inspect) endInspect();
@@ -906,7 +1223,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 /* ------------------------------------------------------------------ */
-/*  WebXR (версия 1.8+)                                               */
+/*  WebXR                                                             */
 /* ------------------------------------------------------------------ */
 const xrControllers = [];
 if (F.xr) {
@@ -916,17 +1233,12 @@ if (F.xr) {
       state.xrAvailable = supported;
       if (supported) {
         try {
-          const btn = VRButton.createButton(renderer, {
-            optionalFeatures: ['local-floor', 'bounded-floor']
-          });
+          const btn = VRButton.createButton(renderer, { optionalFeatures: ['local-floor', 'bounded-floor'] });
           document.body.appendChild(btn);
         } catch (e) {}
       }
       renderMenu();
-    }).catch(() => {
-      state.xrAvailable = false;
-      renderMenu();
-    });
+    }).catch(() => { state.xrAvailable = false; renderMenu(); });
   } else {
     state.xrAvailable = false;
   }
@@ -936,9 +1248,7 @@ if (F.xr) {
     const controller = renderer.xr.getController(i);
     controller.visible = false;
     scene.add(controller);
-    const geom = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -2.5)
-    ]);
+    const geom = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -2.5)]);
     const line = new THREE.Line(geom, new THREE.LineBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.8 }));
     line.visible = false;
     controller.add(line);
@@ -950,7 +1260,8 @@ if (F.xr) {
       const hits = xrRay.intersectObjects(hitboxes, false);
       if (hits.length) {
         const id = hits[0].object.userData.partId;
-        if (state.assembly.active) onAssemblyPartClick(id);
+        if (state.quiz.active) answerQuizPart(id);
+        else if (state.assembly.active) onAssemblyPartClick(id);
         else if (F.selection && id) selectPart(id);
         return;
       }
@@ -966,38 +1277,24 @@ if (F.xr) {
 
   renderer.xr.addEventListener('sessionstart', () => {
     controls.enabled = false;
-    for (const c of xrControllers) {
-      c.visible = true;
-      c.userData.rayLine.visible = true;
-    }
+    for (const c of xrControllers) { c.visible = true; c.userData.rayLine.visible = true; }
     for (const m of teleportMarkers) m.visible = true;
-    setVisible(menu.obj, false);
-    setVisible(info.obj, false);
-    setVisible(help.obj, false);
-    setVisible(onboarding.obj, false);
-    setVisible(step.obj, false);
-    setVisible(result.obj, false);
-    setVisible(quiz.obj, false);
+    for (const obj of [menu.obj, info.obj, help.obj, onboarding.obj, step.obj, result.obj, quiz.obj]) setVisible(obj, false);
   });
 
   renderer.xr.addEventListener('sessionend', () => {
     controls.enabled = true;
     rig.position.set(0, 0, 0);
-    for (const c of xrControllers) {
-      c.visible = false;
-      c.userData.rayLine.visible = false;
-    }
+    for (const c of xrControllers) { c.visible = false; c.userData.rayLine.visible = false; }
     for (const m of teleportMarkers) m.visible = false;
-    if (state.started) {
-      setVisible(menu.obj, true);
-      renderMenu();
-    }
+    if (state.started) { setVisible(menu.obj, true); renderMenu(); }
   });
 }
 
 /* ------------------------------------------------------------------ */
 /*  Анимация и кадровый цикл                                          */
 /* ------------------------------------------------------------------ */
+let lastFrame = performance.now();
 function updateAnimations(now) {
   for (let i = animations.length - 1; i >= 0; i--) {
     const a = animations[i];
@@ -1005,9 +1302,12 @@ function updateAnimations(now) {
     t = Math.max(0, Math.min(1, t));
     const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
     a.part.position.lerpVectors(a.fromPos, a.toPos, e);
+    a.part.position.y += Math.sin(Math.PI * e) * 0.12;
     a.part.quaternion.slerpQuaternions(a.fromQuat, a.toQuat, e);
     if (t >= 1) {
       animations.splice(i, 1);
+      a.part.position.copy(a.toPos);
+      a.part.quaternion.copy(a.toQuat);
       if (a.onDone) a.onDone();
     }
   }
@@ -1015,16 +1315,45 @@ function updateAnimations(now) {
 
 function animate(now) {
   const t = typeof now === 'number' ? now : performance.now();
+  if (stats) stats.begin();
+  const dt = Math.min(0.05, (t - lastFrame) / 1000);
+  lastFrame = t;
   if (animations.length) updateAnimations(t);
+  if (state.workbenchAnim) updateWorkbenchAnim(t);
+  if (focusAnim) {
+    const k = clamp01((t - focusAnim.start) / focusAnim.duration);
+    const e = 1 - Math.pow(1 - k, 3);
+    controls.target.lerpVectors(focusAnim.from, focusAnim.to, e);
+    if (k >= 1) focusAnim = null;
+  }
+  if (state.powered) {
+    const cooler = parts.cooler;
+    if (cooler && cooler.userData.fanSpin) cooler.userData.fanSpin.rotation.z -= dt * 16;
+    if (parts.gpu && parts.gpu.userData.fanSpins) {
+      for (const f of parts.gpu.userData.fanSpins) f.rotateY(dt * 11);
+    }
+  }
+  if (flow) {
+    for (let i = 0; i < flow.particles.length; i++) {
+      const p = flow.particles[i];
+      if (!p.group.visible) continue;
+      const u = ((t * 0.00022) + i * 0.17) % 1;
+      p.mesh.position.copy(p.curve.getPointAt(u));
+    }
+  }
   if (controls.enabled) controls.update();
-  // Подписи скрываются, когда поверх сцены открыта карточка или модальная панель.
   if (F.spatialUI) {
     const hideLabels = !!state.inspect || state.onboarding.active ||
       info.obj.visible || help.obj.visible || result.obj.visible || quiz.obj.visible;
-    for (const obj of Object.values(partLabels)) obj.visible = !hideLabels;
+    const workbenchActive = !!F.workbench &&
+      (state.disassembly.progress > 0.05 || state.assembly.active);
+    if (F.workbench) menu.obj.position.x = workbenchActive ? -5.15 : -2.68;
+    for (const obj of Object.values(partLabels)) obj.visible = !hideLabels && !workbenchActive;
+    for (const obj of Object.values(slotLabels)) obj.visible = !hideLabels && workbenchActive;
   }
   labelRenderer.render(scene, camera);
   renderer.render(scene, camera);
+  if (stats) stats.end();
 }
 renderer.setAnimationLoop(animate);
 
@@ -1036,87 +1365,76 @@ window.addEventListener('resize', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/*  Стартовый экран, демо-режим для скриншотов                        */
+/*  Стартовый экран, язык, демо-режим                                 */
 /* ------------------------------------------------------------------ */
-document.getElementById('ver-start').textContent = 'Версия ' + VERSION.number + ' · WebXR · Three.js';
-document.getElementById('ver-hud').textContent = 'v' + VERSION.number;
-document.getElementById('start-btn').addEventListener('click', () => startExperience());
+renderStartScreen();
+document.getElementById('lang-ru').addEventListener('click', () => chooseLanguage('ru'));
+document.getElementById('lang-en').addEventListener('click', () => chooseLanguage('en'));
 
 const demo = params.get('demo');
+const hasSavedLang = (savedLang === 'ru' || savedLang === 'en');
+if (demo === 'langscreen') {
+  showLanguageScreen();
+} else if (hasSavedLang || forcedLang || (demo && demo !== 'langscreen')) {
+  document.getElementById('start-screen').classList.remove('is-hidden');
+  document.getElementById('lang-screen').hidden = true;
+  applyLanguage();
+} else {
+  showLanguageScreen();
+}
 
 function applyDemo(name) {
   const part = params.get('part') || 'cpu';
-  if (name === 'scene') return;
-  if (name === 'selected') {
-    selectPart(part);
-    return;
-  }
-  if (name === 'inspect') {
-    selectPart(part);
-    startInspect(part);
-    return;
-  }
-  if (name === 'disassembly') {
-    setExplode(0.86, { silent: true });
-    return;
-  }
-  if (name === 'onboarding') {
-    if (F.spatialUI) showOnboarding(0);
-    return;
-  }
-  if (name === 'help') {
-    showHelp();
+  if (name === 'scene' || name === 'start') return;
+  if (name === 'selected') { selectPart(part); return; }
+  if (name === 'inspect') { selectPart(part); startInspect(part); return; }
+  if (name === 'disassembly') { setExplode(0.86, { silent: true }); return; }
+  if (name === 'onboarding') { if (F.spatialUI) showOnboarding(0); return; }
+  if (name === 'help') { showHelp(); return; }
+  if (name === 'flow') {
+    state.airflow = true; state.dataflow = true;
+    if (flow) { flow.airflowGroup.visible = true; flow.dataflowGroup.visible = true; }
+    renderMenu();
     return;
   }
   if (name === 'assembly') {
     if (!F.assembly) return;
     startAssembly();
-    const done = Math.max(0, Math.min(4, Number(params.get('done') || 0)));
+    const done = Math.max(0, Math.min(getOrder().length - 1, Number(params.get('done') || 0)));
     for (let i = 0; i < done; i++) {
-      const id = ASSEMBLY_ORDER[i];
+      const id = getOrder()[i];
       installAssemblyPart(id, true);
       state.assembly.index = i + 1;
     }
-    renderStepPanel();
-    refreshGlow();
+    renderStepPanel(); refreshGlow();
     return;
   }
-  if (name === 'result' || name === 'quiz') {
+  if (name === 'result' || name === 'quiz' || name === 'power') {
     if (!F.assembly) return;
     startAssembly();
-    for (const id of ASSEMBLY_ORDER) installAssemblyPart(id, true);
-    state.assembly.index = ASSEMBLY_ORDER.length;
+    for (const id of getOrder()) installAssemblyPart(id, true);
+    state.assembly.index = getOrder().length;
     state.assembly.startedAt = performance.now() - 154000;
     finishAssembly();
     if (name === 'quiz' && F.quiz) showQuiz();
+    if (name === 'power' && F.powerOn) powerOn();
     return;
   }
+  if (name === 'quiz') { showQuiz(); return; }
 }
 
-if (demo) {
+if (demo && demo !== 'langscreen') {
   startExperience({ skipOnboarding: true });
-  // Дать сцене один кадр на инициализацию, затем перейти в нужное состояние.
-  requestAnimationFrame(() => {
-    applyDemo(demo);
-    refreshGlow();
-  });
+  requestAnimationFrame(() => { applyDemo(demo); refreshGlow(); });
 }
 
 window.__VPK__ = {
-  version: VERSION.number,
-  features: F,
-  state,
-  start: startExperience,
-  select: selectPart,
-  inspect: startInspect,
-  endInspect,
-  explode: setExplode,
-  startAssembly,
-  finishAssembly,
-  exitAssembly,
-  showOnboarding,
-  showQuiz,
+  version: VERSION.number, features: F, state, start: startExperience,
+  select: selectPart, inspect: startInspect, endInspect, explode: setExplode,
+  startAssembly, finishAssembly, exitAssembly, showOnboarding, showQuiz,
+  powerOn, switchLanguage, chooseLanguage, applyLanguage,
   assemblyClick: onAssemblyPartClick,
-  parts,
-  scene
+  answerQuizPart,
+  ui: { menu, info, step, toast, onboarding, help, result, quiz, partLabels, slotLabels, controls, camera },
+  parts, scene
 };

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#06101c">
-  <meta name="description" content="Внутри ПК — интерактивная 3D/WebXR-модель устройства компьютера для студентов и школьников.">
+  <meta name="description" content="Внутри ПК — интерактивная 3D/WebXR-модель устройства компьютера.">
   <title>Внутри ПК — интерактивная модель устройства компьютера</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
@@ -16,39 +16,36 @@
     }
   }
   </script>
+  <script src="./vendor/stats.min.js"></script>
 </head>
 <body>
   <div id="app">
-    <canvas id="scene" aria-label="Интерактивная 3D-модель системного блока: вращайте камеру мышью, выбирайте компоненты нажатием"></canvas>
+    <canvas id="scene" aria-label="Interactive 3D model of a desktop computer. Drag to orbit, click a component to select it."></canvas>
   </div>
 
   <div id="hud" aria-hidden="true">
     <div class="brand">
-      <span class="brand-title">ВНУТРИ ПК</span>
-      <span class="brand-sub">интерактивная модель устройства компьютера</span>
+      <span class="brand-title" id="brand-title"></span>
+      <span class="brand-sub" id="brand-sub"></span>
     </div>
     <span class="hud-ver" id="ver-hud"></span>
   </div>
 
-  <div id="start-screen">
-    <div class="start-card">
-      <div class="start-kicker">WebXR · интерактивная 3D-модель</div>
-      <h1>ВНУТРИ ПК</h1>
-      <p class="start-lead">Рассмотрите системный блок со всех сторон, узнайте назначение каждого компонента и соберите компьютер по шагам — прямо в браузере, без установки.</p>
-      <div class="start-chips">
-        <span>3D-осмотр</span>
-        <span>5 шагов сборки</span>
-        <span>WebXR</span>
-        <span>работает на ноутбуке и смартфоне</span>
+  <div id="lang-screen" hidden>
+    <div class="lang-card">
+      <div class="lang-kicker">ВНУТРИ ПК · INSIDE THE PC</div>
+      <h1>Выберите язык<br><span>Choose your language</span></h1>
+      <p>Выберите язык интерфейса. Его можно сменить позже в панели управления.<br>Choose the interface language. You can change it later in the control panel.</p>
+      <div class="lang-buttons">
+        <button id="lang-ru" type="button">Русский</button>
+        <button id="lang-en" type="button">English</button>
       </div>
-      <button id="start-btn" type="button">Запустить 3D-тур</button>
-      <p class="start-hint">Вращение камеры — зажмите и потяните · масштаб — колесо мыши · выбор детали — нажатие. Сенсорные жесты поддерживаются.</p>
-      <div class="start-version" id="ver-start"></div>
     </div>
   </div>
 
+  <div id="start-screen" class="is-hidden"></div>
   <div id="fatal" hidden></div>
-  <noscript>Для работы приложения включите JavaScript.</noscript>
+  <noscript>Для работы приложения включите JavaScript. / Enable JavaScript to run the app.</noscript>
 
   <script type="module" src="./main.js"></script>
 </body>
